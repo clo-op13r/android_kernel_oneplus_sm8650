@@ -659,6 +659,11 @@ class BazelBuilder:
             "--ignore_missing_projects",
             "--incompatible_sandbox_hermetic_tmp=false",
             "--nozstd_dwarf_compression",
+            # Build with the clang of the Android tree (clang 22, r596125),
+            # instead of the clang 18 of kernel_platform. build.config.common
+            # matches it for the modules built outside of bazel.
+            "--user_clang_toolchain={}".format(os.path.realpath(os.path.join(
+                self.workspace, "..", "prebuilts/clang/host/linux-x86/clang-r596125"))),
         ])
 
         if self.dry_run:
