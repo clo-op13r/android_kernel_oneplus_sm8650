@@ -27,8 +27,80 @@
 #define FSA4480_DELAY_L_MIC     0x0E
 #define FSA4480_DELAY_L_SENSE   0x0F
 #define FSA4480_DELAY_L_AGND    0x10
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for open auto mic DET */
+#define FSA4480_FUN_EN          0x12
+#define FSA4480_JACK_STATUS     0x17
+#endif /* OPLUS_ARCH_EXTENDS */
 #define FSA4480_RESET           0x1E
 
+#ifdef OPLUS_ARCH_EXTENDS
+/* Optimize the pop sound when the headset plug in
+ * 0x1~0xff == 100us~25500us
+ */
+#define DEFAULT_SWITCH_DELAY		0x12
+#endif /* OPLUS_ARCH_EXTENDS */
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* Optimize headset buttons abnormal problem */
+#define FSA4480_DELAY_TIME 0x21
+#define FSA4480_DIO4483_0X2E 0x2E
+#define FSA4480_DIO4483_0X2F 0x2F
+#define FSA4480_DIO4483_MAX 0x30
+#endif /* OPLUS_ARCH_EXTENDS */
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for log */
+#undef dev_dbg
+#define dev_dbg dev_info
+#endif /* OPLUS_ARCH_EXTENDS */
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add DIO4480 support */
+enum switch_vendor {
+    FSA4480 = 0,
+    HL5280,
+    DIO4480,
+    WAS4783,
+    DIO4483
+};
+
+/* Add for 3rd protocal stack notifier */
+#if IS_ENABLED(CONFIG_TCPC_CLASS)
+static int probe_retry = 0;
+#endif
+
+static int chipid_read_retry = 0;
+#endif /* OPLUS_ARCH_EXTENDS */
+
+#ifdef OPLUS_ARCH_EXTENDS
+/*add WAS4783 support*/
+#define GET_BIT(x, bit)                  ((x & (1 << bit)) >> bit)  /* Get bit x */
+#define GET_BITS(_var, _index, _width)   (((_var) >> (_index)) & ((0x1 << (_width)) - 1))
+#define CLEAR_BIT(x, bit)                (x &= ~(1 << bit))  /* Reset bit x */
+#define SET_BIT(x, bit)                  (x |= (1 << bit))   /* Set bit x */
+
+enum TYPEC_AUDIO_SWITCH_STATE {
+	TYPEC_AUDIO_SWITCH_STATE_DPDM          = 0x0,
+	TYPEC_AUDIO_SWITCH_STATE_FAST_CHG      = 0x1,
+	TYPEC_AUDIO_SWITCH_STATE_AUDIO         = 0x1 << 1,
+	TYPEC_AUDIO_SWITCH_STATE_UNKNOW        = 0x1 << 2,
+	TYPEC_AUDIO_SWITCH_STATE_SUPPORT       = 0x1 << 4,
+	TYPEC_AUDIO_SWITCH_STATE_NO_RAM,
+	TYPEC_AUDIO_SWITCH_STATE_I2C_ERR       = 0x1 << 8,
+	TYPEC_AUDIO_SWITCH_STATE_INVALID_PARAM = 0x1 << 9,
+};
+
+enum DNDP_STATE {
+	DNL_OPEN_OR_DPR_OPEN      = 0x0, /* DN_L switch is open, or DN_R switch is open */
+	DNL_DN_OR_DPR_DP          = 0x1, /* DN_L switch is connected to DN, or DN_R switch is connected to DP */
+	DNL_L_OR_DPR_R            = 0x2, /* DN_L switch is connected to L, or DP_R switch is connected to R */
+	DNL_DN2_OR_DPR_DP2        = 0x3, /* DN_L switch is connected to DN2, or DP_R switch is connected to DP2 */
+};
+/* SWITCH STATUS 0 */
+#define DEFAULT_SWITCH_STATUS0_DP_R_SWITCH_STATUS_L    (2)
+#define DEFAULT_SWITCH_STATUS0_DN_L_SWITCH_STATUS_L    (0)
+#endif /* OPLUS_ARCH_EXTENDS */
 struct fsa4480_priv {
 	struct regmap *regmap;
 	struct device *dev;
@@ -47,21 +119,106 @@ struct fsa4480_reg_val {
 static const struct regmap_config fsa4480_regmap_config = {
 	.reg_bits = 8,
 	.val_bits = 8,
+	#ifndef OPLUS_ARCH_EXTENDS
+	/* Optimize headset buttons abnormal problem */
 	.max_register = FSA4480_RESET,
+	#else /* OPLUS_ARCH_EXTENDS */
+	.max_register = FSA4480_DIO4483_MAX,
+	#endif /* OPLUS_ARCH_EXTENDS */
 };
 
 static const struct fsa4480_reg_val fsa_reg_i2c_defaults[] = {
+	#ifdef OPLUS_ARCH_EXTENDS
+	/* Add for reset control reg */
+	{FSA4480_SWITCH_CONTROL, 0x18},
+	#endif /* OPLUS_ARCH_EXTENDS */
 	{FSA4480_SLOW_L, 0x00},
 	{FSA4480_SLOW_R, 0x00},
 	{FSA4480_SLOW_MIC, 0x00},
 	{FSA4480_SLOW_SENSE, 0x00},
 	{FSA4480_SLOW_GND, 0x00},
 	{FSA4480_DELAY_L_R, 0x00},
+#ifdef OPLUS_ARCH_EXTENDS
+/* Optimize the pop sound when the headset plug in */
+	{FSA4480_DELAY_L_MIC, DEFAULT_SWITCH_DELAY},
+#else /* OPLUS_ARCH_EXTENDS */
 	{FSA4480_DELAY_L_MIC, 0x00},
+#endif /* OPLUS_ARCH_EXTENDS */
 	{FSA4480_DELAY_L_SENSE, 0x00},
 	{FSA4480_DELAY_L_AGND, 0x09},
 	{FSA4480_SWITCH_SETTINGS, 0x98},
 };
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add DIO4480 support */
+int fsa4480_get_chip_vendor(struct device_node *node)
+{
+	struct i2c_client *client = of_find_i2c_device_by_node(node);
+	struct fsa4480_priv *fsa_priv;
+
+	if (!client)
+		return -EINVAL;
+
+	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
+	if (!fsa_priv)
+		return -EINVAL;
+
+
+	return fsa_priv->vendor;
+}
+EXPORT_SYMBOL(fsa4480_get_chip_vendor);
+#endif /* OPLUS_ARCH_EXTENDS */
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* Optimize headset buttons abnormal problem */
+static void fsa4480_usbc_update_settings_dio4483(struct fsa4480_priv *fsa_priv,
+		u32 switch_control, u32 switch_enable)
+{
+	u32 prev_control, prev_enable;
+
+	if (!fsa_priv->regmap) {
+		dev_err(fsa_priv->dev, "%s: regmap invalid\n", __func__);
+		return;
+	}
+
+	regmap_read(fsa_priv->regmap, FSA4480_SWITCH_CONTROL, &prev_control);
+	regmap_read(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, &prev_enable);
+	if (prev_control == switch_control && prev_enable == switch_enable) {
+		dev_dbg(fsa_priv->dev, "%s: settings unchanged\n", __func__);
+		return;
+	}
+
+	regmap_write(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, 0x80);
+
+	#ifdef OPLUS_ARCH_EXTENDS
+	/* Add DIO4480 support */
+	if((fsa_priv->vendor == DIO4480) || (fsa_priv->vendor == DIO4483)) {
+		regmap_write(fsa_priv->regmap, FSA4480_RESET, 0x01);//reset DIO4480
+		usleep_range(1000, 1005);
+	}
+	#endif /* OPLUS_ARCH_EXTENDS */
+
+	regmap_write(fsa_priv->regmap, FSA4480_DELAY_L_SENSE, 0x00);
+	regmap_write(fsa_priv->regmap, FSA4480_DELAY_L_AGND, 0x00);
+	regmap_write(fsa_priv->regmap, FSA4480_DELAY_L_MIC, 0x0B);
+	regmap_write(fsa_priv->regmap, FSA4480_DELAY_L_R, 0x0F);
+	regmap_write(fsa_priv->regmap, FSA4480_DELAY_TIME, 0x0F);
+	regmap_write(fsa_priv->regmap, DEFAULT_SWITCH_DELAY, 0x08);
+
+	regmap_write(fsa_priv->regmap, FSA4480_DIO4483_0X2E, 0x8F);
+	regmap_write(fsa_priv->regmap, FSA4480_DIO4483_0X2F, 0x45);
+	regmap_write(fsa_priv->regmap, FSA4480_DIO4483_0X2E, 0x72);
+
+	regmap_write(fsa_priv->regmap, FSA4480_SWITCH_CONTROL, switch_control);
+	/* FSA4480 chip hardware requirement */
+	usleep_range(50, 55);
+	regmap_write(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, switch_enable);
+#ifdef OPLUS_ARCH_EXTENDS
+/* Optimize the pop sound when the headset plug in */
+	usleep_range(DEFAULT_SWITCH_DELAY*100, DEFAULT_SWITCH_DELAY*100+50);
+#endif /* OPLUS_ARCH_EXTENDS */
+}
+#endif /* OPLUS_ARCH_EXTENDS */
 
 static void fsa4480_usbc_update_settings(struct fsa4480_priv *fsa_priv,
 		u32 switch_control, u32 switch_enable)
@@ -130,6 +287,11 @@ static int fsa4480_usbc_analog_setup_switches(struct fsa4480_priv *fsa_priv)
 	int rc = 0;
 	int mode;
 	struct device *dev;
+	#ifdef OPLUS_ARCH_EXTENDS
+	/* Add for get status */
+	unsigned int switch_status = 0;
+	unsigned int jack_status = 0;
+	#endif /* OPLUS_ARCH_EXTENDS */
 
 	if (!fsa_priv)
 		return -EINVAL;
@@ -144,17 +306,78 @@ static int fsa4480_usbc_analog_setup_switches(struct fsa4480_priv *fsa_priv)
 	dev_dbg(dev, "%s: setting GPIOs active = %d\n",
 		__func__, mode != TYPEC_ACCESSORY_NONE);
 
+	#ifdef OPLUS_ARCH_EXTENDS
+	/* Add for log */
+	dev_info(dev, "%s: USB mode %d\n", __func__, mode);
+	#endif /* OPLUS_ARCH_EXTENDS */
+
 	switch (mode) {
 	/* add all modes FSA should notify for in here */
 	case TYPEC_ACCESSORY_AUDIO:
 		/* activate switches */
+		#ifdef OPLUS_ARCH_EXTENDS
+		/* Optimize headset buttons abnormal problem */
+		if (fsa_priv->vendor == DIO4483) {
+			fsa4480_usbc_update_settings_dio4483(fsa_priv, 0x00, 0x9F);
+		} else {
+			fsa4480_usbc_update_settings(fsa_priv, 0x00, 0x9F);
+		}
+		#else /* OPLUS_ARCH_EXTENDS */
 		fsa4480_usbc_update_settings(fsa_priv, 0x00, 0x9F);
+		#endif /* OPLUS_ARCH_EXTENDS */
+
+		#ifdef OPLUS_ARCH_EXTENDS
+		/* Add DIO4480 support */
+		if((fsa_priv->vendor != DIO4480) && (fsa_priv->vendor != DIO4483)) {
+			/* Add for open auto mic DET */
+			usleep_range(1000, 1005);
+			regmap_write(fsa_priv->regmap, FSA4480_FUN_EN, 0x45);
+			usleep_range(4000, 4005);
+			dev_info(dev, "%s: set reg[0x%x] done.\n", __func__, FSA4480_FUN_EN);
+
+			regmap_read(fsa_priv->regmap, FSA4480_JACK_STATUS, &jack_status);
+			dev_info(dev, "%s: reg[0x%x]=0x%x.\n", __func__, FSA4480_JACK_STATUS, jack_status);
+			if (jack_status & 0x2) {
+				//for 3 pole, mic switch to SBU2
+				dev_info(dev, "%s: set mic to sbu2 for 3 pole.\n", __func__);
+				fsa4480_usbc_update_settings(fsa_priv, 0x00, 0x9F);
+				usleep_range(4000, 4005);
+			}
+		}
+
+		/* Optimize headset buttons abnormal problem */
+		if (fsa_priv->vendor == DIO4483) {
+			usleep_range(10000, 10005);
+		}
+
+		regmap_read(fsa_priv->regmap, FSA4480_SWITCH_STATUS0, &switch_status);
+		dev_info(dev, "%s: reg[0x%x]=0x%x.\n", __func__, FSA4480_SWITCH_STATUS0, switch_status);
+		regmap_read(fsa_priv->regmap, FSA4480_SWITCH_STATUS1, &switch_status);
+		dev_info(dev, "%s: reg[0x%x]=0x%x.\n", __func__, FSA4480_SWITCH_STATUS1, switch_status);
+		#endif /* OPLUS_ARCH_EXTENDS */
 
 		/* notify call chain on event */
 		blocking_notifier_call_chain(&fsa_priv->fsa4480_notifier,
 					     mode, NULL);
+
+		#ifdef OPLUS_ARCH_EXTENDS
+		/* Add for fsa4480 headset detection interrupt */
+		if (gpio_is_valid(fsa_priv->hs_det_pin)) {
+			dev_info(dev, "%s: set hs_det_pin to low.\n", __func__);
+			gpio_direction_output(fsa_priv->hs_det_pin, 0);
+		}
+		#endif /* OPLUS_ARCH_EXTENDS */
+
 		break;
 	case TYPEC_ACCESSORY_NONE:
+		#ifdef OPLUS_ARCH_EXTENDS
+		/* Add for fsa4480 headset detection interrupt */
+		if (gpio_is_valid(fsa_priv->hs_det_pin)) {
+			dev_info(dev, "%s: set hs_det_pin to high.\n", __func__);
+			gpio_direction_output(fsa_priv->hs_det_pin, 1);
+		}
+		#endif /* OPLUS_ARCH_EXTENDS */
+
 		/* notify call chain on event */
 		blocking_notifier_call_chain(&fsa_priv->fsa4480_notifier,
 				TYPEC_ACCESSORY_NONE, NULL);
@@ -270,6 +493,14 @@ int fsa4480_switch_event(struct device_node *node,
 	int switch_control = 0;
 	struct i2c_client *client = of_find_i2c_device_by_node(node);
 	struct fsa4480_priv *fsa_priv;
+	#ifdef OPLUS_ARCH_EXTENDS
+	/* Add record plugin status */
+	unsigned int setting_reg_val = 0, control_reg_val = 0;
+	#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+	/* Add for switch mode err */
+	char buf[MM_KEVENT_MAX_PAYLOAD_SIZE] = {0};
+	#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
+	#endif /* OPLUS_ARCH_EXTENDS */
 
 	if (!client)
 		return -EINVAL;
@@ -280,16 +511,58 @@ int fsa4480_switch_event(struct device_node *node,
 	if (!fsa_priv->regmap)
 		return -EINVAL;
 
+	#ifdef OPLUS_ARCH_EXTENDS
+	/* Add for log */
+	pr_info("%s - switch event: %d\n", __func__, event);
+	#endif /* OPLUS_ARCH_EXTENDS */
+
 	switch (event) {
 	case FSA_MIC_GND_SWAP:
+		#ifdef OPLUS_ARCH_EXTENDS
+		/* Add for status err */
+		if (fsa_priv->usbc_mode.counter != TYPEC_ACCESSORY_AUDIO) {
+			regmap_read(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, &setting_reg_val);
+			regmap_read(fsa_priv->regmap, FSA4480_SWITCH_CONTROL, &control_reg_val);
+			pr_err("%s: error mode, reg[0x%x]=0x%x, reg[0x%x]=0x%x\n", __func__,
+					FSA4480_SWITCH_SETTINGS, setting_reg_val, FSA4480_SWITCH_CONTROL, control_reg_val);
+			#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+			/* Add for switch mode err */
+			scnprintf(buf, sizeof(buf) - 1, "func@@%s$$typec_mode@@%d$$regs@@0x%x,0x%x", \
+					__func__, fsa_priv->usbc_mode.counter, setting_reg_val, control_reg_val);
+			upload_mm_fb_kevent_to_atlas_limit(OPLUS_AUDIO_EVENTID_HEADSET_DET, buf, MM_FB_KEY_RATELIMIT_5MIN);
+			#endif /* CONFIG_OPLUS_FEATURE_MM_FEEDBACK */
+			break;
+		}
+		#endif /* OPLUS_ARCH_EXTENDS */
+
 		regmap_read(fsa_priv->regmap, FSA4480_SWITCH_CONTROL,
 				&switch_control);
 		if ((switch_control & 0x07) == 0x07)
 			switch_control = 0x0;
 		else
 			switch_control = 0x7;
+
+		#ifdef OPLUS_ARCH_EXTENDS
+		/* Optimize headset buttons abnormal problem */
+		if (fsa_priv->vendor == DIO4483) {
+			fsa4480_usbc_update_settings_dio4483(fsa_priv, switch_control, 0x9F);
+		} else {
+			fsa4480_usbc_update_settings(fsa_priv, switch_control, 0x9F);
+		}
+		#else /* OPLUS_ARCH_EXTENDS */
 		fsa4480_usbc_update_settings(fsa_priv, switch_control, 0x9F);
+		#endif /* OPLUS_ARCH_EXTENDS */
 		break;
+
+	#ifdef OPLUS_ARCH_EXTENDS
+	/* Add DIO4480 support */
+	case FSA_CONNECT_LR:
+		usleep_range(50, 55);
+		regmap_write(fsa_priv->regmap, FSA4480_SWITCH_SETTINGS, 0x9F);
+		pr_info("%s - panzhao connect LR  \n", __func__);
+		break;
+	#endif /* OPLUS_ARCH_EXTENDS */
+
 	case FSA_USBC_ORIENTATION_CC1:
 		fsa4480_usbc_update_settings(fsa_priv, 0x18, 0xF8);
 		return fsa4480_validate_display_port_settings(fsa_priv);
@@ -306,6 +579,48 @@ int fsa4480_switch_event(struct device_node *node,
 	return 0;
 }
 EXPORT_SYMBOL_GPL(fsa4480_switch_event);
+
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for fsa4480 headset detection interrupt */
+static int fsa4480_parse_dt(struct fsa4480_priv *fsa_priv,
+	struct device *dev)
+{
+	struct device_node *dNode = dev->of_node;
+	const char *usb_protocal_name = "fsa4480,use-3rd-usb-protocal";
+	int ret = 0;
+	int rc = 0;
+
+	if (dNode == NULL)
+		return -ENODEV;
+
+	if (!fsa_priv) {
+		pr_err("%s: fsa_priv is NULL\n", __func__);
+		return -ENOMEM;
+	}
+
+	fsa_priv->hs_det_pin = of_get_named_gpio(dNode,
+	        "fsa4480,hs-det-gpio", 0);
+	if (!gpio_is_valid(fsa_priv->hs_det_pin)) {
+	    pr_info("%s: hs-det-gpio in dt node is missing\n", __func__);
+	    return -ENODEV;
+	}
+	ret = gpio_request(fsa_priv->hs_det_pin, "fsa4480_hs_det");
+	if (ret) {
+		pr_err("%s: hs-det-gpio request fail\n", __func__);
+		return ret;
+	}
+
+	gpio_direction_output(fsa_priv->hs_det_pin, 1);
+
+	rc = of_property_read_u32(dNode, usb_protocal_name, &fsa_priv->usb_protocal);
+	if (rc) {
+		pr_info("%s: %s in dt node is missing\n", __func__, usb_protocal_name);
+		fsa_priv->usb_protocal = 0;
+	}
+
+	return ret;
+}
+#endif /* OPLUS_ARCH_EXTENDS */
 
 static void fsa4480_usbc_analog_work_fn(struct work_struct *work)
 {
@@ -395,6 +710,30 @@ static void fsa4480_remove(struct i2c_client *i2c)
 	dev_set_drvdata(&i2c->dev, NULL);
 }
 
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for reset codec */
+static void fsa4480_shutdown(struct i2c_client *i2c) {
+	struct fsa4480_priv *fsa_priv =
+		(struct fsa4480_priv *)i2c_get_clientdata(i2c);
+
+	if (!fsa_priv) {
+		return;
+	}
+
+	pr_info("%s: recover all register while shutdown\n", __func__);
+
+	/* reset DIO4480 */
+	if ((fsa_priv->vendor == DIO4480) || (fsa_priv->vendor == DIO4483)) {
+		regmap_write(fsa_priv->regmap, FSA4480_RESET, 0x01);
+		return;
+	}
+
+	fsa4480_update_reg_defaults(fsa_priv->regmap);
+
+	return;
+}
+#endif /* OPLUS_ARCH_EXTENDS */
+
 static const struct of_device_id fsa4480_i2c_dt_match[] = {
 	{
 		.compatible = "qcom,fsa4480-i2c",
@@ -410,12 +749,20 @@ static struct i2c_driver fsa4480_i2c_driver = {
 	},
 	.probe = fsa4480_probe,
 	.remove = fsa4480_remove,
+#ifdef OPLUS_ARCH_EXTENDS
+/* Add for reset codec */
+	.shutdown = fsa4480_shutdown,
+#endif /* OPLUS_ARCH_EXTENDS */
 };
 
 static int __init fsa4480_init(void)
 {
 	int rc;
 
+	#ifdef OPLUS_ARCH_EXTENDS
+	/* Add for log */
+	pr_info("%s(): enter\n", __func__);
+	#endif /* OPLUS_ARCH_EXTENDS */
 	rc = i2c_add_driver(&fsa4480_i2c_driver);
 	if (rc)
 		pr_err("fsa4480: Failed to register I2C driver: %d\n", rc);
