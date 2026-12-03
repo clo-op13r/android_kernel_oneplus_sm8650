@@ -70,3 +70,7 @@ obj-$(CONFIG_TPS6594_PFSM)	+= tps6594-pfsm.o
 obj-$(CONFIG_UID_SYS_STATS)	+= uid_sys_stats.o
 obj-$(CONFIG_QSEECOM_PROXY) 	+= qseecom_proxy.o
 obj-$(CONFIG_PKVM_SMC_FILTER)  += pkvm-smc/
+obj-$(CONFIG_AW8697_HAPTIC) += vibrator/aw8697_haptic/
+obj-$(CONFIG_SIH_VIBRATOR) += vibrator/si_haptic/
+obj-$(CONFIG_OPLUS_HAPTIC_COMMON) += vibrator/oplus_haptic/
+obj-$(CONFIG_OPLUS_POWER_NOTIFIER) += oplus_power_notifier/

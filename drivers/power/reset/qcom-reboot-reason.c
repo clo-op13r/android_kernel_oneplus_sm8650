@@ -49,7 +49,11 @@ static int qcom_reboot_reason_reboot(struct notifier_block *this,
 	if (!cmd)
 		return NOTIFY_OK;
 	for (reason = reasons; reason->cmd; reason++) {
+#ifdef OPLUS_OEM_BOOT_MODE
+		if (!strcmp(cmd, reason->cmd) || !strcmp(reason->cmd, "other")) {
+#else
 		if (!strcmp(cmd, reason->cmd)) {
+#endif
 			if (reboot->nvmem_cell)
 				nvmem_cell_write(reboot->nvmem_cell,
 						 &reason->pon_reason,

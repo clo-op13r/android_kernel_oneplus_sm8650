@@ -42,6 +42,10 @@
 #include "qcom_q6v5.h"
 #include "remoteproc_internal.h"
 
+//#ifdef OPLUS_FEATURE_SUBSYSTEM_FIRMWARE_SELECT
+#include <soc/oplus/system/oplus_project.h>
+//#endif /* OPLUS_FEATURE_SUBSYSTEM_FIRMWARE_SELECT */
+
 #define ADSP_DECRYPT_SHUTDOWN_DELAY_MS	100
 #define RPROC_HANDOVER_POLL_DELAY_MS	1
 
@@ -1398,11 +1402,22 @@ static int adsp_probe(struct platform_device *pdev)
 	if (!qcom_scm_is_available())
 		return -EPROBE_DEFER;
 
-	fw_name = desc->firmware_name;
-	ret = of_property_read_string(pdev->dev.of_node, "firmware-name",
-				      &fw_name);
-	if (ret < 0 && ret != -EINVAL)
-		return ret;
+//#ifdef OPLUS_FEATURE_SUBSYSTEM_FIRMWARE_SELECT
+	project = get_project();
+	pr_info("adsp_probe: project = %u, firmware name = %s\n", project, desc->firmware_name);
+	if (is_need_select_firmware(project)
+		&& strncmp(desc->firmware_name, "modem.mdt", strlen("modem.mdt")) == 0) {
+		rfid = get_RF_ID();
+		modem_firmware_name = modem_firmware_select_by_rfid(rfid);
+		pr_info("adsp_probe: modem_firmware_name = %s\n", modem_firmware_name);
+		fw_name = modem_firmware_name;
+	} else {
+		fw_name = desc->firmware_name;
+		ret = of_property_read_string(pdev->dev.of_node, "firmware-name", &fw_name);
+		if (ret < 0 && ret != -EINVAL)
+			return ret;
+	}
+//#endif /* OPLUS_FEATURE_SUBSYSTEM_FIRMWARE_SELECT */
 
 	if (desc->dtb_firmware_name) {
 		dtb_fw_name = desc->dtb_firmware_name;
