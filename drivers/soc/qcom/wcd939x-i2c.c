@@ -511,9 +511,6 @@ static bool wcd_usbss_is_in_reset_state(void)
 	}
 
 	mutex_lock(&wcd_usbss_ctxt_->switch_update_lock);
-//#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
-	priv->sdam_handler = true;
-//#endif /*CONFIG_OPLUS_FEATURE_MM_FEEDBACK*/
 	/* MG comparator bias current to 1uA */
 	regmap_write(wcd_usbss_ctxt_->regmap, WCD_USBSS_MG1_BIAS, MG_BIAS_CURRENT);
 	regmap_write(wcd_usbss_ctxt_->regmap, WCD_USBSS_MG2_BIAS, MG_BIAS_CURRENT);
@@ -915,7 +912,7 @@ static int typec_switch_chg_event_changed(struct notifier_block *nb,
 	if (!dev)
 		return -EINVAL;
 
-	dev_info(dev, "%s: USB change event: %d received\n", __func__, event);
+	dev_info(dev, "%s: USB change event: %lu received\n", __func__, event);
 
 	switch (event) {
 	case TYPEC_AUDIO_SWITCH_STATE_DPDM:
@@ -1979,6 +1976,9 @@ static irqreturn_t wcd_usbss_sdam_notifier_handler(int irq, void *data)
 //#endif /* OPLUS_ARCH_EXTENDS */
 
 	mutex_lock(&wcd_usbss_ctxt_->switch_update_lock);
+//#if IS_ENABLED(CONFIG_OPLUS_FEATURE_MM_FEEDBACK)
+	priv->sdam_handler = true;
+//#endif /*CONFIG_OPLUS_FEATURE_MM_FEEDBACK*/
 	if (buf[0] == priv->wcd_standby_status) {
 		dev_info(priv->dev, "%s: wcd already in %s mode:\n", __func__,
 				status_to_str(priv->wcd_standby_status));

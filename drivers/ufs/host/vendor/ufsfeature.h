@@ -39,6 +39,20 @@
 #ifndef _UFSFEATURE_H_
 #define _UFSFEATURE_H_
 
+#ifndef UPIU_HEADER_DWORD
+#define UPIU_HEADER_DWORD(byte3, byte2, byte1, byte0) \
+	cpu_to_be32(((byte3) << 24) | ((byte2) << 16) | ((byte1) << 8) | (byte0))
+#endif
+#ifndef MASK_RSP_UPIU_DATA_SEG_LEN
+#define MASK_RSP_UPIU_DATA_SEG_LEN 0xFFFF
+#endif
+#ifndef MASK_QUERY_DATA_SEG_LEN
+#define MASK_QUERY_DATA_SEG_LEN 0xFFFF
+#endif
+#ifndef MASK_RSP_UPIU_RESULT
+#define MASK_RSP_UPIU_RESULT 0xFFFF
+#endif
+
 #include <scsi/scsi_cmnd.h>
 #include <asm/unaligned.h>
 

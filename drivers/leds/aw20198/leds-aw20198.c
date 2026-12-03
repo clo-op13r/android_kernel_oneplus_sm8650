@@ -292,7 +292,7 @@ void aw20198_breathe_instance(struct aw_led_dev *led, struct aw_breath_t *bth)
 	ktime_get_real_ts64(&end);
 	timeval = (timeval_to_ns(end) - timeval_to_ns(begin));
 
-	LED_INFO("breathe, %x %x %x %x loop %d single_led %d timeval %ld ns cnt %d\n",
+	LED_INFO("breathe, %x %x %x %x loop %d single_led %d timeval %llu ns cnt %d\n",
 		bth->t0_rise, bth->t1_high, bth->t2_fall, bth->t3_low, bth->loop_times, bth->single_led,
 		timeval, cnt);
 }
@@ -426,7 +426,7 @@ void aw20198_incall_mode(struct aw_led_dev *led, u32 brightness)
 	ktime_get_real_ts64(&end1);
 	timeval = (timeval_to_ns(end) - timeval_to_ns(begin));
 	timeval1 = (timeval_to_ns(end1) - timeval_to_ns(end));
-	LED_INFO("1 call, brightness %d, step %d, timeval %ld, timeval1 %ld\n", brightness, step, timeval, timeval1);
+	LED_INFO("1 call, brightness %d, step %d, timeval %llu, timeval1 %llu\n", brightness, step, timeval, timeval1);
 }
 
 void aw20198_notify_mode(struct aw_led_dev *led, u32 brightness)
@@ -500,7 +500,7 @@ void aw20198_notify_mode(struct aw_led_dev *led, u32 brightness)
 	breath.single_led = 1;
 	aw20198_breathe_instance(led, &breath);
 
-	LED_INFO("brightness %d timeval %ld ns, timeval1 %ld ns, timeval2 %ld ns,finish\n",
+	LED_INFO("brightness %d timeval %llu ns, timeval1 %llu ns, timeval2 %llu ns,finish\n",
 		brightness, timeval, timeval1, timeval2);
 }
 
@@ -557,7 +557,7 @@ void aw20198_charge_start(struct aw_led_dev *led)
 	ktime_get_real_ts64(&end1);
 	timeval = (timeval_to_ns(end) - timeval_to_ns(begin));
 	timeval1 = (timeval_to_ns(end1) - timeval_to_ns(end));
-	LED_INFO("6 timeval %ld, timeval1 %ld\n", timeval, timeval1);
+	LED_INFO("6 timeval %llu, timeval1 %llu\n", timeval, timeval1);
 }
 
 void aw20198_charge_going_delay(u32 brightness)
@@ -695,7 +695,7 @@ int aw20198_charge_going(struct aw_led_dev *led, u32 brightness)
 
 	ktime_get_real_ts64(&end);
 	timeval = (timeval_to_ns(end) - timeval_to_ns(begin));
-	LED_INFO("timeval %ld\n", timeval);
+	LED_INFO("timeval %llu\n", timeval);
 	return 0;
 }
 
@@ -720,13 +720,13 @@ void aw20198_charge_done(struct aw_led_dev *led)
 
 	ktime_get_real_ts64(&end);
 	timeval = (timeval_to_ns(end) - timeval_to_ns(begin));
-	LED_INFO("timeval %ld\n", timeval);
+	LED_INFO("timeval %llu\n", timeval);
 }
 
 void aw20198_charge_mode(struct aw_led_dev *led, u32 brightness)
 {
 	if (brightness == 0) {
-		LED_INFO("brightness is %ld\n", brightness);
+		LED_INFO("brightness is %u\n", brightness);
 		return;
 	}
 	switch (led->charge_stage) {
@@ -831,7 +831,7 @@ void aw20198_poweron_mode_start(struct aw_led_dev *led)
 	timeval = (timeval_to_ns(end1) - timeval_to_ns(begin));
 	timeval1 = (timeval_to_ns(end2) - timeval_to_ns(end1));
 	timeval2 = (timeval_to_ns(end) - timeval_to_ns(end2));
-	LED_INFO("timeval %ld ns, timeval1 %ld ns, timeval2 %ld ns,finish\n", timeval, timeval1, timeval2);
+	LED_INFO("timeval %llu ns, timeval1 %llu ns, timeval2 %llu ns,finish\n", timeval, timeval1, timeval2);
 }
 
 void aw20198_poweron_mode_breath(struct aw_led_dev *led, u32 brightness)
@@ -868,14 +868,14 @@ void aw20198_poweron_mode_breath(struct aw_led_dev *led, u32 brightness)
 	timeval = (timeval_to_ns(end1) - timeval_to_ns(begin));
 	timeval1 = (timeval_to_ns(end2) - timeval_to_ns(end1));
 
-	LED_INFO("brightness %d timeval %ld ns, timeval1 %ld ns,finish\n",
+	LED_INFO("brightness %d timeval %llu ns, timeval1 %llu ns,finish\n",
 		brightness, timeval, timeval1);
 }
 
 void aw20198_poweron_mode(struct aw_led_dev *led, u32 brightness)
 {
 	if (brightness == 0) {
-		LED_INFO("brightness is %ld\n", brightness);
+		LED_INFO("brightness is %u\n", brightness);
 		return;
 	}
 	switch (led->poweron_stage) {
@@ -900,7 +900,7 @@ static void aw20198_brightness_work(struct work_struct *work)
 	struct aw_led_dev *led = container_of(work, struct aw_led_dev, brightness_work);
 
 	mutex_lock(&aw_led_lock);
-	LED_INFO("%s brightness %d led->led_mode %d effect 0x%x\n", led->cdev.name, led->cdev.brightness,
+	LED_INFO("%s brightness %d led->led_mode %d effect 0x%lx\n", led->cdev.name, led->cdev.brightness,
 		led->led_mode, led->effect_bitmap);
 
 	if (led->cdev.brightness == 0) {
@@ -1821,7 +1821,7 @@ static int aw20198_led_effect_thread(void *arg)
 
 	while (!kthread_should_stop()) {
 
-		LED_INFO("%s brightness %d, effect_bitmap 0x%x\n", led->cdev.name,
+		LED_INFO("%s brightness %d, effect_bitmap 0x%lx\n", led->cdev.name,
 			led->cdev.brightness, led->effect_bitmap);
 		if (!aw20198_thread_wait_flag(led) || !led->cdev.brightness) {
 			LED_INFO("%s wait_event_interruptible\n", led->cdev.name);
@@ -1963,7 +1963,7 @@ int aw20198_gpio_init(struct aw_led_chip *chip)
  *
  ******************************************************************************/
 
-static int aw20198_i2c_probe(struct i2c_client *client, const struct i2c_device_id *id)
+static int aw20198_i2c_probe(struct i2c_client *client)
 {
 	struct aw_led_chip *chip;
 	struct device_node *np = client->dev.of_node;

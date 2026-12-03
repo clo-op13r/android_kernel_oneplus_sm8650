@@ -1111,8 +1111,7 @@ fail_led_trigger:
 	return ret;
 }
 
-static int aw2023_led_probe(struct i2c_client *client,
-				const struct i2c_device_id *id)
+static int aw2023_led_probe(struct i2c_client *client)
 {
 	struct aw2023_led *led_array;
 	struct device_node *node;
