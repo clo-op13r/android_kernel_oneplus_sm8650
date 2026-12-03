@@ -444,8 +444,7 @@ static int aw37004_parse_regulator(struct aw37004_chip_data * chip_data)
 	return 0;
 }
 
-static int aw37004_regulator_probe(struct i2c_client *client,
-				 const struct i2c_device_id *id)
+static int aw37004_regulator_probe(struct i2c_client *client)
 {
 	int rc = 0;
 	unsigned int val = 0;

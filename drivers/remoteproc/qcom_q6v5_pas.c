@@ -46,6 +46,38 @@
 #include <soc/oplus/system/oplus_project.h>
 //#endif /* OPLUS_FEATURE_SUBSYSTEM_FIRMWARE_SELECT */
 
+#define MAX_MODEM_FIRMWARE_NAME_SIZE 16
+static uint32_t g_need_select_firmware_prjects[] = {
+	25861,
+	25863,
+};
+static char g_modem_firmware_name[][MAX_MODEM_FIRMWARE_NAME_SIZE] = {
+	"",
+	"modem.mdt",
+	"modem2.mdt",
+};
+
+static bool is_need_select_firmware(uint32_t project_id)
+{
+	unsigned int i;
+	for (i = 0; i < sizeof(g_need_select_firmware_prjects)/sizeof(uint32_t); i++) {
+		if (project_id == g_need_select_firmware_prjects[i])
+			return true;
+	}
+	return false;
+}
+
+static char *modem_firmware_select_by_rfid(unsigned int rfid)
+{
+	unsigned int modem_id_list_size = sizeof(g_modem_firmware_name)/MAX_MODEM_FIRMWARE_NAME_SIZE;
+	pr_info("modem_firmware_select_by_rfid modem_id_list_size = %u\n", modem_id_list_size);
+	if (rfid >= modem_id_list_size) {
+		pr_err("modem_firmware_select_by_rfid rfid = %u is out of range\n", rfid);
+		return g_modem_firmware_name[0];
+	}
+	return g_modem_firmware_name[rfid];
+}
+
 #define ADSP_DECRYPT_SHUTDOWN_DELAY_MS	100
 #define RPROC_HANDOVER_POLL_DELAY_MS	1
 
@@ -1394,6 +1426,9 @@ static int adsp_probe(struct platform_device *pdev)
 	const struct rproc_ops *ops = &adsp_ops;
 	char md_dev_name[32];
 	int ret;
+	unsigned int project = 0;
+	unsigned int rfid = 0;
+	char *modem_firmware_name = NULL;
 
 	desc = of_device_get_match_data(&pdev->dev);
 	if (!desc)

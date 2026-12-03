@@ -38,6 +38,7 @@
 #include <soc/oplus/device_info.h>
 #include <linux/crypto-qti-common.h>
 #include <linux/of_platform.h>
+#include "../core/ufshcd-priv.h"
 #if IS_ENABLED(CONFIG_SCHED_WALT)
 #include <linux/sched/walt.h>
 #endif
@@ -674,10 +675,6 @@ static int ufs_qcom_ice_init(struct ufs_qcom_host *host)
 	}
 
 	host->ice = ice;
-	if (!(hba->caps & UFSHCD_CAP_CLK_SCALING) && of_property_read_bool(np, "irq_toggle_affinity_by_ioloading")) {
-		host->irq_toggle_affinity_by_ioloading = true;
-	} else
-		host->irq_toggle_affinity_by_ioloading = false;
 
 	hba->caps |= UFSHCD_CAP_CRYPTO;
 
@@ -1528,7 +1525,7 @@ static void ufs_vh_compl_command(void *data, struct ufs_hba *hba,
 	if (!cmd)
 		return;
 
-	ocs = le32_to_cpu(lrbp->utr_descriptor_ptr->header.dword_2) & MASK_OCS;
+	ocs = lrbp->utr_descriptor_ptr->header.ocs & MASK_OCS;
 	if (ocs != OCS_SUCCESS)
 		return;
 
@@ -1536,7 +1533,7 @@ static void ufs_vh_compl_command(void *data, struct ufs_hba *hba,
 	if (result != UPIU_TRANSACTION_RESPONSE)
 		return;
 
-	scsi_status = be32_to_cpu(header->dword_1) & MASK_SCSI_STATUS;
+	scsi_status = be32_to_cpu(header->dword_1) & 0xFF;
 	if (scsi_status != SAM_STAT_GOOD)
 		return;
 
@@ -2755,6 +2752,11 @@ static void ufs_qcom_set_caps(struct ufs_hba *hba)
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
 	struct device_node *np = hba->dev->of_node;
 
+	if (!(hba->caps & UFSHCD_CAP_CLK_SCALING) && of_property_read_bool(np, "irq_toggle_affinity_by_ioloading")) {
+		host->irq_toggle_affinity_by_ioloading = true;
+	} else
+		host->irq_toggle_affinity_by_ioloading = false;
+
 	if (!host->disable_lpm) {
 		hba->caps |= UFSHCD_CAP_CLK_GATING |
 			UFSHCD_CAP_HIBERN8_WITH_CLK_GATING |
@@ -3231,7 +3233,7 @@ ufs_qcom_query_ioctl(struct ufs_hba *hba, u8 lun, void __user *buffer)
 			index = 0;
 			break;
 		case QUERY_DESC_IDN_UNIT:
-			if (!ufs_is_valid_unit_desc_lun(&hba->dev_info, lun, 0)) {
+			if (!ufs_is_valid_unit_desc_lun(&hba->dev_info, lun)) {
 				dev_err(hba->dev,
 					"%s: No unit descriptor for lun 0x%x\n",
 					__func__, lun);
@@ -4699,11 +4701,11 @@ static void iostack_monitor_work(struct work_struct *work)
 	unsigned int self_block = hba->host->host_self_blocked;
 
 	if (is_mcq_enabled(hba)) {
-		ufs_qcom_msi_lock_descs(hba);
+		msi_lock_descs(hba->dev);
 		msi_for_each_desc(desc, hba->dev, MSI_DESC_ALL) {
 			irqs += kstat_irqs_usr(desc->irq);
 		}
-		ufs_qcom_msi_unlock_descs(hba);
+		msi_unlock_descs(hba->dev);
 	} else {
 		irqs = kstat_irqs_usr(hba->irq);
 	}
@@ -4896,11 +4898,14 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 	ufs_qcom_init_sysfs(hba);
 	oplus_ufs_regist_tracepoint();
 	ufshcd_transmission_status_init_sysfs(hba);
-	create_signal_quality_proc(&signalCtrl);
-	hba->host->hostt->ioctl = (int (*)(struct scsi_device *, unsigned int,
+	{
+		int create_signal_quality_proc(struct unipro_signal_quality_ctrl *signalCtrl);
+		create_signal_quality_proc(&signalCtrl);
+	}
+	((struct scsi_host_template *)hba->host->hostt)->ioctl = (int (*)(struct scsi_device *, unsigned int,
 				   void __user *))ufs_qcom_ioctl;
 #ifdef CONFIG_COMPAT
-	hba->host->hostt->compat_ioctl = (int (*)(struct scsi_device *,
+	((struct scsi_host_template *)hba->host->hostt)->compat_ioctl = (int (*)(struct scsi_device *,
 					  unsigned int,
 					  void __user *))ufs_qcom_ioctl;
 #endif
