@@ -37,6 +37,7 @@ def define_pineapple():
         "drivers/i3c/master/i3c-master-msm-geni.ko",
         "drivers/iio/adc/qti-glink-adc.ko",
         "drivers/input/misc/pm8941-pwrkey.ko",
+        "drivers/input/misc/qcom-hv-haptics.ko",
         "drivers/interconnect/qcom/icc-bcm-voter.ko",
         "drivers/interconnect/qcom/icc-debug.ko",
         "drivers/interconnect/qcom/icc-rpmh.ko",

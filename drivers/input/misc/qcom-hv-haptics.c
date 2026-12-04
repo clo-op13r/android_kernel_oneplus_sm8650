@@ -1326,7 +1326,7 @@ static int haptics_get_status_data(struct haptics_chip *chip,
 		"RNAT_RCAL_INT",
 		"BRAKE_CAL_SCALAR",
 	};
-	const char *name;
+	const char *name = "UNKNOWN";
 
 	mod_sel_val[0] = sel & 0xff;
 	mod_sel_val[1] = (sel >> 8) & 0xff;
@@ -5312,6 +5312,39 @@ static int haptics_parse_dt(struct haptics_chip *chip)
 		goto free_pbs;
 	}
 
+#ifdef OPLUS_FEATURE_CHG_BASIC
+	config->cl_vmax_mv = config->vmax_mv;
+	of_property_read_u32(node, "qcom,cl-vmax-mv", &config->cl_vmax_mv);
+	if (config->cl_vmax_mv >= MAX_VMAX_MV) {
+		dev_err(chip->dev, "qcom,cl-vmax-mv (%d) exceed the max value: %d\n",
+				config->cl_vmax_mv, MAX_VMAX_MV);
+		rc = -EINVAL;
+		goto free_pbs;
+	}
+
+	config->fifo_vmax_mv = config->vmax_mv;
+	of_property_read_u32(node, "qcom,fifo-vmax-mv", &config->fifo_vmax_mv);
+	if (config->fifo_vmax_mv >= MAX_VMAX_MV) {
+		dev_err(chip->dev, "qcom,fifo-vmax-mv (%d) exceed the max value: %d\n",
+				config->fifo_vmax_mv, MAX_VMAX_MV);
+		rc = -EINVAL;
+		goto free_pbs;
+	}
+
+	config->old_steady_vmax_mv = config->fifo_vmax_mv;
+	of_property_read_u32(node, "qcom,old-steady-vmax-mv", &config->old_steady_vmax_mv);
+
+	config->vbat_low_fifo_vmax_mv = config->fifo_vmax_mv;
+	of_property_read_u32(node, "qcom,vbat-low-fifo-vmax-mv", &config->vbat_low_fifo_vmax_mv);
+	of_property_read_u32(node, "qcom,vbat-low-soc", &config->vbat_low_soc);
+	of_property_read_u32(node, "qcom,vbat-low-soc-cold", &config->vbat_low_soc_cold);
+	of_property_read_s32(node, "qcom,vbat-low-temp", &config->vbat_low_temp);
+	of_property_read_u32(node, "qcom,vibrator-type", &config->vibrator_type);
+	chip->cal_data_restore = of_property_read_bool(node, "qcom,cal-data-restore");
+	chip->disable_pm_ops = of_property_read_bool(node, "qcom,disable-pm-ops");
+	chip->livetap_support = of_property_read_bool(node, "oplus,livetap_support");
+#endif
+
 	config->fifo_empty_thresh = chip->fifo_info->fifo_empty_threshold;
 	of_property_read_u32(node, "qcom,fifo-empty-threshold",
 			&config->fifo_empty_thresh);
@@ -6430,6 +6463,7 @@ static int haptics_start_auto_brake_calibration(struct haptics_chip *chip)
 
 	return haptics_auto_brake_pbs_trigger(chip);
 }
+#endif /* OPLUS_FEATURE_CHG_BASIC */
 
 static int haptics_start_lra_calibrate(struct haptics_chip *chip)
 {
@@ -6518,13 +6552,18 @@ unlock:
 
 #ifdef OPLUS_FEATURE_RICHTAP_SUPPORT
 static void richtap_clean_buf(struct haptics_chip *chip, int status)
+{
 	struct mmap_buf_format *opbuf = chip->start_buf;
 	int i;
 	for (i = 0; i < RICHTAP_MMAP_BUF_SUM; i++) {
 		opbuf->length = 0;
 		opbuf->status = status;
 		opbuf = opbuf->kernel_next;
+	}
+}
+
 static int richtap_get_lra_frequency_hz(struct haptics_chip *chip, u32 *val)
+{
 	*val = USEC_PER_SEC / chip->config.cl_t_lra_us;
 
 	if (chip->cal_data_restore) {
@@ -6536,7 +6575,10 @@ static int richtap_get_lra_frequency_hz(struct haptics_chip *chip, u32 *val)
 	}
 
 	return 0;
+}
+
 static int richtap_rc_clk_disable(struct haptics_chip *chip, bool status)
+{
 	int rc;
 	u8 val;
 	/*
@@ -6546,6 +6588,7 @@ static int richtap_rc_clk_disable(struct haptics_chip *chip, bool status)
 	 */
 	if (status == true)
 		val = CAL_RC_CLK_DISABLED_VAL << CAL_RC_CLK_SHIFT;
+	else
 		val = CAL_RC_CLK_AUTO_VAL << CAL_RC_CLK_SHIFT;
 	rc = haptics_masked_write(chip, chip->cfg_addr_base,
 			HAP_CFG_CAL_EN_REG, CAL_RC_CLK_MASK, val);
@@ -6553,7 +6596,10 @@ static int richtap_rc_clk_disable(struct haptics_chip *chip, bool status)
 		return rc;
 
 	return 0;
+}
+
 static int richtap_set_fifo(struct haptics_chip *chip, struct fifo_cfg *fifo)
+{
 	struct fifo_play_status *status = &chip->play.fifo_status;
 	u32 num, fifo_thresh;
 	int rc, available;
@@ -6611,7 +6657,7 @@ static int richtap_set_fifo(struct haptics_chip *chip, struct fifo_cfg *fifo)
 	return haptics_set_fifo_empty_threshold(chip, fifo_thresh);
 }
 
-static void richtap_erase_work_proc(struct work_struct *work)
+static void __maybe_unused richtap_erase_work_proc(struct work_struct *work)
 {
 	struct haptics_chip *chip  = container_of(work,
 			struct haptics_chip, richtap_erase_work);
@@ -6754,7 +6800,7 @@ unlock:
 }
 
 #define LIVETAP_WRITE_DATA_LENGTH_MAX 1000
-static void richtap_work_proc(struct work_struct *work)
+static void __maybe_unused richtap_work_proc(struct work_struct *work)
 {
 	struct haptics_chip *chip  = container_of(work, struct haptics_chip, richtap_stream_work);
 
@@ -7017,7 +7063,7 @@ static const struct file_operations fops = {
 	.release = richtap_file_release,
 };
 
-static struct miscdevice richtap_misc = {
+static struct miscdevice __maybe_unused richtap_misc = {
 	.minor = MISC_DYNAMIC_MINOR,
 	.name = RICHTAP_NAME,
 	.fops = &fops,
@@ -7025,7 +7071,7 @@ static struct miscdevice richtap_misc = {
 #endif /* OPLUS_FEATURE_RICHTAP_SUPPORT */
 
 static ssize_t lra_calibration_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7046,7 +7092,7 @@ static ssize_t lra_calibration_store(const struct class *c,
 static CLASS_ATTR_WO(lra_calibration);
 
 static ssize_t lra_frequency_hz_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7073,7 +7119,7 @@ static ssize_t lra_frequency_hz_show(const struct class *c,
 static CLASS_ATTR_RO(lra_frequency_hz);
 
 static ssize_t lra_impedance_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7102,7 +7148,7 @@ static CLASS_ATTR_RO(lra_impedance);
 
 #ifdef OPLUS_FEATURE_CHG_BASIC
 static ssize_t vmax_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7111,7 +7157,7 @@ static ssize_t vmax_show(const struct class *c,
 }
 
 static ssize_t vmax_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7129,7 +7175,7 @@ static ssize_t vmax_store(const struct class *c,
 static CLASS_ATTR_RW(vmax);
 
 static ssize_t cl_vmax_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7138,7 +7184,7 @@ static ssize_t cl_vmax_show(const struct class *c,
 }
 
 static ssize_t cl_vmax_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7156,7 +7202,7 @@ static ssize_t cl_vmax_store(const struct class *c,
 static CLASS_ATTR_RW(cl_vmax);
 
 static ssize_t cali_time_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7165,7 +7211,7 @@ static ssize_t cali_time_show(const struct class *c,
 }
 
 static ssize_t cali_time_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7183,7 +7229,7 @@ static ssize_t cali_time_store(const struct class *c,
 static CLASS_ATTR_RW(cali_time);
 
 static ssize_t t_lra_us_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7192,7 +7238,7 @@ static ssize_t t_lra_us_show(const struct class *c,
 }
 
 static ssize_t t_lra_us_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7210,7 +7256,7 @@ static ssize_t t_lra_us_store(const struct class *c,
 static CLASS_ATTR_RW(t_lra_us);
 
 static ssize_t register_write_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7232,7 +7278,7 @@ static ssize_t register_write_store(const struct class *c,
 static CLASS_ATTR_WO(register_write);
 
 static ssize_t fifo_vmax_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7241,7 +7287,7 @@ static ssize_t fifo_vmax_show(const struct class *c,
 }
 
 static ssize_t fifo_vmax_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7260,7 +7306,7 @@ static ssize_t fifo_vmax_store(const struct class *c,
 static CLASS_ATTR_RW(fifo_vmax);
 
 static ssize_t lra_cal_rc_clk_cal_count_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7278,7 +7324,7 @@ static ssize_t lra_cal_rc_clk_cal_count_store(const struct class *c,
 }
 
 static ssize_t lra_cal_rc_clk_cal_count_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7291,7 +7337,7 @@ static ssize_t lra_cal_rc_clk_cal_count_show(const struct class *c,
 static CLASS_ATTR_RW(lra_cal_rc_clk_cal_count);
 
 static ssize_t lra_cal_cl_t_lra_us_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7321,7 +7367,7 @@ static ssize_t lra_cal_cl_t_lra_us_store(const struct class *c,
 }
 
 static ssize_t lra_cal_cl_t_lra_us_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7334,7 +7380,7 @@ static ssize_t lra_cal_cl_t_lra_us_show(const struct class *c,
 static CLASS_ATTR_RW(lra_cal_cl_t_lra_us);
 
 static ssize_t vibrator_type_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7343,7 +7389,7 @@ static ssize_t vibrator_type_show(const struct class *c,
 }
 
 static ssize_t vibrator_type_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7361,7 +7407,7 @@ static ssize_t vibrator_type_store(const struct class *c,
 static CLASS_ATTR_RW(vibrator_type);
 
 static ssize_t livetap_support_show(const struct class *c,
-		struct class_attribute *attr, char *buf)
+		const struct class_attribute *attr, char *buf)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7370,7 +7416,7 @@ static ssize_t livetap_support_show(const struct class *c,
 }
 
 static ssize_t livetap_support_store(const struct class *c,
-		struct class_attribute *attr, const char *buf, size_t count)
+		const struct class_attribute *attr, const char *buf, size_t count)
 {
 	struct haptics_chip *chip = container_of(c,
 			struct haptics_chip, hap_class);
@@ -7676,7 +7722,7 @@ static const struct proc_ops haptic_test_current_times_proc_fops = {
 };
 #endif
 
-static void init_proc_haptic_test(void)
+static void __maybe_unused init_proc_haptic_test(void)
 {
 	struct proc_dir_entry *p = NULL;
 
