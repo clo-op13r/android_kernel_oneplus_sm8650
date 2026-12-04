@@ -3395,7 +3395,7 @@ out:
 }
 
 
-static int
+static int __maybe_unused
 ufs_qcom_ioctl(struct scsi_device *dev, unsigned int cmd, void __user *buffer)
 {
 	struct ufs_hba *hba = shost_priv(dev->host);
@@ -4902,12 +4902,14 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 		int create_signal_quality_proc(struct unipro_signal_quality_ctrl *signalCtrl);
 		create_signal_quality_proc(&signalCtrl);
 	}
+#if 0 /* Linux 6.6: scsi_host_template is const in .rodata; writing it causes a write permission fault */
 	((struct scsi_host_template *)hba->host->hostt)->ioctl = (int (*)(struct scsi_device *, unsigned int,
 				   void __user *))ufs_qcom_ioctl;
 #ifdef CONFIG_COMPAT
 	((struct scsi_host_template *)hba->host->hostt)->compat_ioctl = (int (*)(struct scsi_device *,
 					  unsigned int,
 					  void __user *))ufs_qcom_ioctl;
+#endif
 #endif
 	ufs_qcom_init_bus_vote_sysfs(host);
 
