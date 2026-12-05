@@ -27,7 +27,7 @@ KCFLAGS="${KCFLAGS} -D__ANDROID_COMMON_KERNEL__"
 # giulia: schedule for the Cortex-A720 cores, which run most kernel work on
 # this SoC, use a larger inliner budget in
 # compiler and ThinLTO backend (Polly omitted due to WALT lld crash).
-KCFLAGS="${KCFLAGS} -mtune=cortex-a720 -mllvm -inline-threshold=350"
+KCFLAGS="${KCFLAGS} -mtune=cortex-a720 -mllvm -inline-threshold=350 -Wno-enum-compare"
 KLDFLAGS="${KLDFLAGS} -mllvm -inline-threshold=350"
 EXTRA_CMDS=''
 STOP_SHIP_TRACEPRINTK=1
