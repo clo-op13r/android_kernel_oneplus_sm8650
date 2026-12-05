@@ -659,6 +659,7 @@ class BazelBuilder:
             "--ignore_missing_projects",
             "--incompatible_sandbox_hermetic_tmp=false",
             "--nozstd_dwarf_compression",
+            "--nokmi_symbol_list_strict_mode",
             # Build with the clang of the Android tree (clang 22, r596125),
             # instead of the clang 18 of kernel_platform. build.config.common
             # matches it for the modules built outside of bazel.
