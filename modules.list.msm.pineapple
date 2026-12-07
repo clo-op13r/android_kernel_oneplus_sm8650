@@ -11,6 +11,7 @@ dcvs_fp.ko
 qcom-dcvs.ko
 qcom_llcc_pmu.ko
 qcom-pmu-lib.ko
+gic_intr_routing.ko
 qcom-pdc.ko
 qcom-scm.ko
 qcom_iommu_util.ko
@@ -27,7 +28,12 @@ debug_symbol.ko
 minidump.ko
 pinctrl-msm.ko
 pinctrl-pineapple.ko
+qti_thermal_vendor_hooks.ko
+qcom_tsens.ko
+cpu_phys_log_map.ko
+qcom_cpu_vendor_hooks.ko
 sched-walt.ko
+thermal_pause.ko
 clk-qcom.ko
 clk-dummy.ko
 clk-rpmh.ko
@@ -55,6 +61,7 @@ ufs-qcom.ko
 regmap-spmi.ko
 spmi-pmic-arb.ko
 qcom-spmi-pmic.ko
+bcl_pmic5.ko
 qcom_ipc_logging.ko
 qcom_hwspinlock.ko
 qcom-ipcc.ko
