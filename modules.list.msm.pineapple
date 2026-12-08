@@ -37,7 +37,6 @@ thermal_pause.ko
 clk-qcom.ko
 clk-dummy.ko
 clk-rpmh.ko
-debug-regulator.ko
 proxy-consumer.ko
 rpmh-regulator.ko
 videocc-pineapple.ko
