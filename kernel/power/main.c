@@ -977,10 +977,12 @@ static ssize_t pm_freeze_timeout_store(struct kobject *kobj,
 				       struct kobj_attribute *attr,
 				       const char *buf, size_t n)
 {
-	unsigned long val;
+	unsigned int val;
+	int ret;
 
-	if (kstrtoul(buf, 10, &val))
-		return -EINVAL;
+	ret = kstrtouint(buf, 10, &val);
+	if (ret)
+		return ret;
 
 	freeze_timeout_msecs = val;
 	return n;
