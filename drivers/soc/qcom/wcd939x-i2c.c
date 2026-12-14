@@ -625,6 +625,7 @@ static ssize_t wcd_usbss_surge_enable_store(struct kobject *kobj,
 		wcd_usbss_ctxt_->surge_timer_period_ms = DEFAULT_SURGE_TIMER_PERIOD_MS;
 
 	wcd_usbss_ctxt_->surge_enable = enable;
+	wake_up_interruptible(&wcd_usbss_ctxt_->surge_wq);
 
 	return count;
 }
@@ -647,7 +648,7 @@ static ssize_t wcd_usbss_surge_period_store(struct kobject *kobj,
 
 	/* Wake up thread if usb is connected and surge is enabled */
 	if (wcd_usbss_ctxt_->cable_status && wcd_usbss_ctxt_->surge_enable)
-		wake_up_process(wcd_usbss_ctxt_->surge_thread);
+		wake_up_interruptible(&wcd_usbss_ctxt_->surge_wq);
 
 	return count;
 }
@@ -685,6 +686,14 @@ static ssize_t wcd_usbss_standby_store(struct kobject *kobj,
 static int wcd_usbss_surge_kthread_fn(void *p)
 {
 	while (!kthread_should_stop()) {
+		wait_event_interruptible(wcd_usbss_ctxt_->surge_wq,
+			kthread_should_stop() ||
+			(wcd_usbss_ctxt_->cable_status &&
+			 wcd_usbss_ctxt_->surge_enable &&
+			 !wcd_usbss_ctxt_->suspended));
+		if (kthread_should_stop())
+			break;
+
 #if 0 //OPLUS_BUG_COMPATIBILITY
 		if (acquire_runtime_env(wcd_usbss_ctxt_) >= 0) {
 
@@ -717,7 +726,11 @@ static int wcd_usbss_surge_kthread_fn(void *p)
 		}
 #endif /* OPLUS_BUG_COMPATIBILITY */
 
-		msleep_interruptible(wcd_usbss_ctxt_->surge_timer_period_ms);
+		wait_event_interruptible_timeout(wcd_usbss_ctxt_->surge_wq,
+			kthread_should_stop() ||
+			!wcd_usbss_ctxt_->cable_status ||
+			!wcd_usbss_ctxt_->surge_enable,
+			msecs_to_jiffies(wcd_usbss_ctxt_->surge_timer_period_ms));
 	}
 
 	return 0;
@@ -737,8 +750,10 @@ static void wcd_usbss_enable_surge_kthread(void)
 		wcd_usbss_ctxt_->surge_thread = kthread_run(wcd_usbss_surge_kthread_fn,
 						NULL, "Surge kthread");
 
-	if (!wcd_usbss_ctxt_->surge_thread)
+	if (IS_ERR_OR_NULL(wcd_usbss_ctxt_->surge_thread)) {
+		wcd_usbss_ctxt_->surge_thread = NULL;
 		pr_err("%s, Unable to create WCD USBSS surge kthread.\n", __func__);
+	}
 }
 
 /*
@@ -747,12 +762,12 @@ static void wcd_usbss_enable_surge_kthread(void)
  */
 static void wcd_usbss_disable_surge_kthread(void)
 {
-	if (!wcd_usbss_ctxt_->surge_enable)
+	if (IS_ERR_OR_NULL(wcd_usbss_ctxt_->surge_thread)) {
+		wcd_usbss_ctxt_->surge_thread = NULL;
 		return;
+	}
 
-	if (!wcd_usbss_ctxt_->surge_thread)
-		return;
-
+	wake_up_interruptible(&wcd_usbss_ctxt_->surge_wq);
 	kthread_stop(wcd_usbss_ctxt_->surge_thread);
 	wcd_usbss_ctxt_->surge_thread = NULL;
 }
@@ -1479,8 +1494,10 @@ int wcd_usbss_switch_update(enum wcd_usbss_cable_types ctype,
 						status_to_str(wcd_usbss_ctxt_->wcd_standby_status));
 			}
 		}
+		wake_up_interruptible(&wcd_usbss_ctxt_->surge_wq);
 	} else if (connect_status == WCD_USBSS_CABLE_CONNECT) {
 		wcd_usbss_ctxt_->cable_status |= BIT(ctype);
+		wake_up_interruptible(&wcd_usbss_ctxt_->surge_wq);
 
 		wcd_usbss_pd_pu_enable();
 		wcd_usbss_standby_control_locked(false);
@@ -1738,16 +1755,20 @@ int wcd_usbss_reg_notifier(struct notifier_block *nb,
 		return -EINVAL;
 
 	priv = (struct wcd_usbss_ctxt *)i2c_get_clientdata(client);
-	if (!priv)
+	if (!priv) {
+		put_device(&client->dev);
 		return -EINVAL;
+	}
 
 	rc = blocking_notifier_chain_register
 				(&priv->wcd_usbss_notifier, nb);
 
 	dev_dbg(priv->dev, "%s: registered notifier for %s\n",
 		__func__, node->name);
-	if (rc)
+	if (rc) {
+		put_device(&client->dev);
 		return rc;
+	}
 
 	/*
 	 * as part of the init sequence check if there is a connected
@@ -1759,6 +1780,7 @@ int wcd_usbss_reg_notifier(struct notifier_block *nb,
 		rc = wcd_usbss_usbc_analog_setup_switches(priv);
 	}
 
+	put_device(&client->dev);
 	return rc;
 }
 EXPORT_SYMBOL_GPL(wcd_usbss_reg_notifier);
@@ -1774,6 +1796,7 @@ EXPORT_SYMBOL_GPL(wcd_usbss_reg_notifier);
 int wcd_usbss_unreg_notifier(struct notifier_block *nb,
 			     struct device_node *node)
 {
+	int rc;
 	struct i2c_client *client = of_find_i2c_device_by_node(node);
 	struct wcd_usbss_ctxt *priv;
 
@@ -1781,11 +1804,15 @@ int wcd_usbss_unreg_notifier(struct notifier_block *nb,
 		return -EINVAL;
 
 	priv = (struct wcd_usbss_ctxt *)i2c_get_clientdata(client);
-	if (!priv)
+	if (!priv) {
+		put_device(&client->dev);
 		return -EINVAL;
+	}
 
-	return blocking_notifier_chain_unregister
+	rc = blocking_notifier_chain_unregister
 					(&priv->wcd_usbss_notifier, nb);
+	put_device(&client->dev);
+	return rc;
 }
 EXPORT_SYMBOL_GPL(wcd_usbss_unreg_notifier);
 
@@ -2088,6 +2115,7 @@ static int wcd_usbss_probe(struct i2c_client *i2c)
 	mutex_init(&priv->io_lock);
 	mutex_init(&priv->switch_update_lock);
 	mutex_init(&priv->runtime_env_counter_lock);
+	init_waitqueue_head(&priv->surge_wq);
 	i2c_set_clientdata(i2c, priv);
 //#ifdef OPLUS_ARCH_EXTENDS
 /* Add for avoiding ADSP notify wcd to switch to standy mode in the ftm mode */
@@ -2103,7 +2131,7 @@ static int wcd_usbss_probe(struct i2c_client *i2c)
 	device_init_wakeup(priv->dev, true);
 	rc = acquire_runtime_env(priv);
 	if (rc < 0) {
-		dev_err(wcd_usbss_ctxt_->dev, "%s: acquire_runtime_env failed: %i\n",
+		dev_err(priv->dev, "%s: acquire_runtime_env failed: %i\n",
 				__func__, rc);
 		goto err_data;
 	}
@@ -2112,7 +2140,7 @@ static int wcd_usbss_probe(struct i2c_client *i2c)
 		dev_err(priv->dev, "Unsupported number of supplies: %ld\n",
 				ARRAY_SIZE(supply_names));
 		rc = -EINVAL;
-		goto err_data;
+		goto err_runtime;
 	}
 	for (i = 0; i < ARRAY_SIZE(supply_names); ++i)
 		priv->supplies[i].supply = supply_names[i];
@@ -2121,13 +2149,13 @@ static int wcd_usbss_probe(struct i2c_client *i2c)
 			priv->supplies);
 	if (rc < 0) {
 		dev_err(priv->dev, "Failed to get supplies: %d\n", rc);
-		goto err_data;
+		goto err_runtime;
 	}
 
 	rc = regulator_bulk_enable(ARRAY_SIZE(supply_names), priv->supplies);
 	if (rc) {
 		dev_err(priv->dev, "Failed to enable supplies: %d\n", rc);
-		goto err_data;
+		goto err_runtime;
 	}
 
 #ifdef OPLUS_FEATURE_CHG_BASIC
@@ -2149,7 +2177,7 @@ static int wcd_usbss_probe(struct i2c_client *i2c)
 			rc = -EINVAL;
 
 		dev_err(priv->dev, "Failed to initialize regmap: %d\n", rc);
-		goto err_data;
+		goto err_reg;
 	}
 	if (of_find_property(i2c->dev.of_node, "wcd-usb-sbu-compliance", NULL)) {
 		dev_dbg(priv->dev, "disabling SBU pulldowns for USB compliance\n");
@@ -2265,7 +2293,7 @@ static int wcd_usbss_probe(struct i2c_client *i2c)
 	if (rc) {
 		dev_err(priv->dev, "%s: ucsi glink notifier registration failed: %d\n",
 			__func__, rc);
-		goto err_data;
+		goto err_reg;
 	}
 
 	mutex_init(&priv->notification_lock);
@@ -2304,18 +2332,34 @@ static int wcd_usbss_probe(struct i2c_client *i2c)
 	priv->check_surge_workqueue = create_singlethread_workqueue("wcd_usbss_check_surge_work_fn");
 	if (!priv->check_surge_workqueue) {
 		dev_err(priv->dev, "Failed to create_singlethread_workqueue\n");
-		goto err_data;
+		rc = -ENOMEM;
+		goto err_surge;
 	}
 	INIT_DELAYED_WORK(&priv->check_surge_delaywork, wcd_usbss_check_surge_work_fn);
 //#endif /* OPLUS_ARCH_EXTENDS */
 
-	release_runtime_env(wcd_usbss_ctxt_);
+	release_runtime_env(priv);
 	dev_info(priv->dev, "Probe completed!\n");
 	return 0;
+err_surge:
+	wcd_usbss_disable_surge_kthread();
+#ifdef OPLUS_FEATURE_CHG_BASIC
+	if (priv->chg_registration) {
+		unregister_chg_glink_notifier(&priv->chg_nb);
+		mutex_destroy(&priv->noti_lock);
+		priv->chg_registration = false;
+	}
+#endif
+	unregister_ucsi_glink_notifier(&priv->ucsi_nb);
+err_reg:
+	regulator_bulk_disable(ARRAY_SIZE(supply_names), priv->supplies);
+err_runtime:
+	release_runtime_env(priv);
 err_data:
+	wcd_usbss_ctxt_ = NULL;
 	device_init_wakeup(priv->dev, false);
-	pm_runtime_dont_use_autosuspend(wcd_usbss_ctxt_->dev);
-	pm_runtime_disable(wcd_usbss_ctxt_->dev);
+	pm_runtime_dont_use_autosuspend(priv->dev);
+	pm_runtime_disable(priv->dev);
 	return rc;
 }
 
@@ -2341,6 +2385,20 @@ static void wcd_usbss_remove(struct i2c_client *i2c)
 	wcd_usbss_disable_surge_kthread();
 	unregister_ucsi_glink_notifier(&priv->ucsi_nb);
 	cancel_work_sync(&priv->usbc_analog_work);
+//#ifdef OPLUS_ARCH_EXTENDS
+/* Checking whether the surge occurs */
+	if (priv->check_surge_workqueue) {
+		cancel_delayed_work_sync(&priv->check_surge_delaywork);
+		destroy_workqueue(priv->check_surge_workqueue);
+		priv->check_surge_workqueue = NULL;
+	}
+//#endif /* OPLUS_ARCH_EXTENDS */
+#ifdef OPLUS_FEATURE_CHG_BASIC
+	if (priv->chg_registration) {
+		unregister_chg_glink_notifier(&priv->chg_nb);
+		mutex_destroy(&priv->noti_lock);
+	}
+#endif
 	pm_relax(priv->dev);
 	mutex_destroy(&priv->notification_lock);
 	mutex_destroy(&priv->io_lock);
@@ -2353,19 +2411,6 @@ static void wcd_usbss_remove(struct i2c_client *i2c)
 	device_init_wakeup(priv->dev, false);
 	dev_set_drvdata(&i2c->dev, NULL);
 	wcd_usbss_ctxt_ = NULL;
-
-//#ifdef OPLUS_ARCH_EXTENDS
-/* Checking whether the surge occurs */
-	if (priv->check_surge_workqueue) {
-		cancel_delayed_work_sync(&priv->check_surge_delaywork);
-	}
-//#endif /* OPLUS_ARCH_EXTENDS */
-#ifdef OPLUS_FEATURE_CHG_BASIC
-	if (priv->chg_registration) {
-		unregister_chg_glink_notifier(&priv->chg_nb);
-		mutex_destroy(&priv->noti_lock);
-	}
-#endif
 }
 
 static void wcd_usbss_shutdown(struct i2c_client *i2c)
@@ -2427,6 +2472,8 @@ static int wcd_usbss_pm_resume(struct device *dev)
 		}
 	}
 	wcd_usbss_ctxt_->suspended = false;
+	if (wcd_usbss_ctxt_->cable_status && wcd_usbss_ctxt_->surge_enable)
+		wake_up_interruptible(&wcd_usbss_ctxt_->surge_wq);
 	mutex_unlock(&wcd_usbss_ctxt_->switch_update_lock);
 
 	dev_dbg(wcd_usbss_ctxt_->dev, "wcd usbss pm resume completed");

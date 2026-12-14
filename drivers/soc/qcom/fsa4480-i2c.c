@@ -160,10 +160,12 @@ int fsa4480_get_chip_vendor(struct device_node *node)
 		return -EINVAL;
 
 	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
-	if (!fsa_priv)
+	if (!fsa_priv) {
+		put_device(&client->dev);
 		return -EINVAL;
+	}
 
-
+	put_device(&client->dev);
 	return fsa_priv->vendor;
 }
 EXPORT_SYMBOL(fsa4480_get_chip_vendor);
@@ -413,16 +415,20 @@ int fsa4480_reg_notifier(struct notifier_block *nb,
 		return -EINVAL;
 
 	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
-	if (!fsa_priv)
+	if (!fsa_priv) {
+		put_device(&client->dev);
 		return -EINVAL;
+	}
 
 	rc = blocking_notifier_chain_register
 				(&fsa_priv->fsa4480_notifier, nb);
 
 	dev_dbg(fsa_priv->dev, "%s: registered notifier for %s\n",
 		__func__, node->name);
-	if (rc)
+	if (rc) {
+		put_device(&client->dev);
 		return rc;
+	}
 
 	/*
 	 * as part of the init sequence check if there is a connected
@@ -434,6 +440,7 @@ int fsa4480_reg_notifier(struct notifier_block *nb,
 		rc = fsa4480_usbc_analog_setup_switches(fsa_priv);
 	}
 
+	put_device(&client->dev);
 	return rc;
 }
 EXPORT_SYMBOL_GPL(fsa4480_reg_notifier);
@@ -452,16 +459,22 @@ int fsa4480_unreg_notifier(struct notifier_block *nb,
 	struct i2c_client *client = of_find_i2c_device_by_node(node);
 	struct fsa4480_priv *fsa_priv;
 
+	int rc;
+
 	if (!client)
 		return -EINVAL;
 
 	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
-	if (!fsa_priv)
+	if (!fsa_priv) {
+		put_device(&client->dev);
 		return -EINVAL;
+	}
 
 	fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
-	return blocking_notifier_chain_unregister
+	rc = blocking_notifier_chain_unregister
 					(&fsa_priv->fsa4480_notifier, nb);
+	put_device(&client->dev);
+	return rc;
 }
 EXPORT_SYMBOL_GPL(fsa4480_unreg_notifier);
 
@@ -490,6 +503,7 @@ static int fsa4480_validate_display_port_settings(struct fsa4480_priv *fsa_priv)
 int fsa4480_switch_event(struct device_node *node,
 			 enum fsa_function event)
 {
+	int rc = 0;
 	int switch_control = 0;
 	struct i2c_client *client = of_find_i2c_device_by_node(node);
 	struct fsa4480_priv *fsa_priv;
@@ -506,10 +520,10 @@ int fsa4480_switch_event(struct device_node *node,
 		return -EINVAL;
 
 	fsa_priv = (struct fsa4480_priv *)i2c_get_clientdata(client);
-	if (!fsa_priv)
+	if (!fsa_priv || !fsa_priv->regmap) {
+		put_device(&client->dev);
 		return -EINVAL;
-	if (!fsa_priv->regmap)
-		return -EINVAL;
+	}
 
 	#ifdef OPLUS_ARCH_EXTENDS
 	/* Add for log */
@@ -565,10 +579,12 @@ int fsa4480_switch_event(struct device_node *node,
 
 	case FSA_USBC_ORIENTATION_CC1:
 		fsa4480_usbc_update_settings(fsa_priv, 0x18, 0xF8);
-		return fsa4480_validate_display_port_settings(fsa_priv);
+		rc = fsa4480_validate_display_port_settings(fsa_priv);
+		break;
 	case FSA_USBC_ORIENTATION_CC2:
 		fsa4480_usbc_update_settings(fsa_priv, 0x78, 0xF8);
-		return fsa4480_validate_display_port_settings(fsa_priv);
+		rc = fsa4480_validate_display_port_settings(fsa_priv);
+		break;
 	case FSA_USBC_DISPLAYPORT_DISCONNECTED:
 		fsa4480_usbc_update_settings(fsa_priv, 0x18, 0x98);
 		break;
@@ -576,7 +592,8 @@ int fsa4480_switch_event(struct device_node *node,
 		break;
 	}
 
-	return 0;
+	put_device(&client->dev);
+	return rc;
 }
 EXPORT_SYMBOL_GPL(fsa4480_switch_event);
 

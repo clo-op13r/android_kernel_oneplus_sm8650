@@ -214,6 +214,15 @@ static void oplus_bark_work_func(struct work_struct *work)
 	g_oplus_power_notify_host.pon_status = OPLUS_PON_KPDPWR_RESIN_BARK;
 	oplus_power_notifier_call_chain(OPLUS_POWER_EVENT_PON, &g_oplus_power_notify_host);
 }
+
+static void pm8941_oplus_wq_cleanup(void *data)
+{
+	struct pm8941_pwrkey *pwrkey = data;
+
+	cancel_delayed_work_sync(&pwrkey->oplus_bark_work);
+	destroy_workqueue(pwrkey->oplus_pon_workqueue);
+	pwrkey->oplus_pon_workqueue = NULL;
+}
 #endif
 
 static int pm8941_pwrkey_sw_debounce_init(struct pm8941_pwrkey *pwrkey)
@@ -410,6 +419,21 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
 		}
 	}
 
+#if IS_ENABLED(CONFIG_OPLUS_POWER_NOTIFIER)
+	if (!strcmp(pwrkey->data->name, "pmic_pwrkey_resin_bark")) {
+		INIT_DELAYED_WORK(&pwrkey->oplus_bark_work, oplus_bark_work_func);
+		pwrkey->oplus_pon_workqueue = create_singlethread_workqueue("oplus_pon_workqueue");
+		if (!pwrkey->oplus_pon_workqueue)
+			return -ENOMEM;
+		error = devm_add_action_or_reset(&pdev->dev,
+						 pm8941_oplus_wq_cleanup,
+						 pwrkey);
+		if (error)
+			return error;
+		dev_err(&pdev->dev, "[Oplus_LCD]create oplus_pon_workqueue\n");
+	}
+#endif
+
 	error = devm_request_threaded_irq(&pdev->dev, pwrkey->irq,
 					  NULL, pm8941_pwrkey_irq,
 					  IRQF_ONESHOT,
@@ -438,13 +462,6 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, pwrkey);
 	device_init_wakeup(&pdev->dev, 1);
-#if IS_ENABLED(CONFIG_OPLUS_POWER_NOTIFIER)
-	if (!strcmp(pwrkey->data->name,"pmic_pwrkey_resin_bark")) {
-		INIT_DELAYED_WORK(&pwrkey->oplus_bark_work, oplus_bark_work_func);
-		pwrkey->oplus_pon_workqueue = create_singlethread_workqueue("oplus_pon_workqueue");
-		dev_err(&pdev->dev, "[Oplus_LCD]create oplus_pon_workqueue\n");
-	}
-#endif
 	return 0;
 }
 

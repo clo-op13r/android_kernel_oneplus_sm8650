@@ -40,6 +40,7 @@ struct wcd_usbss_ctxt {
 	bool surge_enable;
 	struct kobject *surge_kobject;
 	struct task_struct *surge_thread;
+	wait_queue_head_t surge_wq;
 	unsigned int surge_timer_period_ms;
 	unsigned int cached_audio_pwr_mode;
 	bool standby_enable;
