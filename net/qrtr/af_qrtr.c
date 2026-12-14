@@ -483,6 +483,7 @@ static void __qrtr_node_release(struct kref *kref)
 	kthread_stop(node->task);
 	skb_queue_purge(&node->rx_queue);
 	wakeup_source_unregister(node->ws);
+	xa_destroy(&node->no_wake_svc);
 
 	/* Free tx flow counters */
 	mutex_lock(&node->qrtr_tx_lock);
@@ -1139,7 +1140,6 @@ int qrtr_endpoint_post(struct qrtr_endpoint *ep, const void *data, size_t len)
 	/* All control packets and non-local destined data packets should be
 	 * queued to the worker for forwarding handling.
 	 */
-	svc_id = qrtr_get_service_id(cb->src_node, cb->src_port);
 	if (cb->type != QRTR_TYPE_DATA || cb->dst_node != qrtr_local_nid) {
 		skb_queue_tail(&node->rx_queue, skb);
 		kthread_queue_work(&node->kworker, &node->read_data);
@@ -1151,13 +1151,15 @@ int qrtr_endpoint_post(struct qrtr_endpoint *ep, const void *data, size_t len)
 			return -ENODEV;
 		}
 
+		svc_id = xa_empty(&node->no_wake_svc) ? -ENOENT :
+			 qrtr_get_service_id(cb->src_node, cb->src_port);
 		if (sock_queue_rcv_skb(&ipc->sk, skb)) {
 			qrtr_port_put(ipc);
 			goto err;
 		}
 
 		/* Force wakeup based on services */
-		if (!xa_load(&node->no_wake_svc, svc_id))
+		if (svc_id < 0 || !xa_load(&node->no_wake_svc, svc_id))
 			pm_wakeup_ws_event(node->ws, qrtr_wakeup_ms, true);
 
 		qrtr_port_put(ipc);
@@ -1433,6 +1435,8 @@ int qrtr_endpoint_register(struct qrtr_endpoint *ep, unsigned int net_id,
 		rc = xa_insert(&node->no_wake_svc, no_wake->arr[i], node,
 			       GFP_KERNEL);
 		if (rc) {
+			xa_destroy(&node->no_wake_svc);
+			kthread_stop(node->task);
 			kfree(node);
 			return rc;
 		}
