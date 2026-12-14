@@ -416,7 +416,15 @@ static int amba_pm_runtime_resume(struct device *dev)
 			return ret;
 	}
 
-	return pm_generic_runtime_resume(dev);
+	ret = pm_generic_runtime_resume(dev);
+	if (ret && dev->driver) {
+		if (pm_runtime_is_irq_safe(dev))
+			clk_disable(pcdev->pclk);
+		else
+			clk_disable_unprepare(pcdev->pclk);
+	}
+
+	return ret;
 }
 #endif /* CONFIG_PM */
 
