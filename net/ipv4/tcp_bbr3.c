@@ -2014,6 +2014,15 @@ out:
 	bbr->ecn_in_cycle  |= rs->delivered_ce > 0;
 }
 
+/* Keep the existing module reference while this socket uses Reno. */
+static struct tcp_congestion_ops bbr3_reno_fallback __read_mostly = {
+	.ssthresh	= tcp_reno_ssthresh,
+	.cong_avoid	= tcp_reno_cong_avoid,
+	.undo_cwnd	= tcp_reno_undo_cwnd,
+	.owner		= THIS_MODULE,
+	.name		= "reno",
+};
+
 static void bbr3_init(struct sock *sk)
 {
 	struct tcp_sock *tp = tcp_sk(sk);
@@ -2021,8 +2030,10 @@ static void bbr3_init(struct sock *sk)
 	struct bbr3 *bbr;
 
 	bbr = kmalloc(sizeof(struct bbr3), GFP_ATOMIC);
-	if (unlikely(!bbr))
+	if (unlikely(!bbr)) {
+		inet_csk(sk)->icsk_ca_ops = &bbr3_reno_fallback;
 		return;
+	}
 
 	memset(bbr, 0, sizeof(struct bbr3));
 
