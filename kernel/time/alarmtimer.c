@@ -54,6 +54,7 @@ static struct alarm_base {
 static enum alarmtimer_type freezer_alarmtype;
 static ktime_t freezer_expires;
 static ktime_t freezer_delta;
+static bool freezer_alarm_pending;
 static DEFINE_SPINLOCK(freezer_delta_lock);
 #endif
 
@@ -245,12 +246,14 @@ static int alarmtimer_suspend(struct device *dev)
 	struct rtc_device *rtc;
 	unsigned long flags;
 	struct rtc_time tm;
+	bool have_alarm;
 
 	spin_lock_irqsave(&freezer_delta_lock, flags);
 	min = freezer_delta;
 	expires = freezer_expires;
 	type = freezer_alarmtype;
-	freezer_delta = 0;
+	have_alarm = freezer_alarm_pending;
+	freezer_alarm_pending = false;
 	spin_unlock_irqrestore(&freezer_delta_lock, flags);
 
 	rtc = alarmtimer_get_rtcdev();
@@ -266,21 +269,23 @@ static int alarmtimer_suspend(struct device *dev)
 
 		spin_lock_irqsave(&base->lock, flags);
 		next = timerqueue_getnext(&base->timerqueue);
-		spin_unlock_irqrestore(&base->lock, flags);
-		if (!next)
-			continue;
-		delta = ktime_sub(next->expires, base->get_ktime());
-		if (!min || (delta < min)) {
-			expires = next->expires;
-			min = delta;
-			type = i;
+		if (next) {
+			delta = ktime_sub(next->expires, base->get_ktime());
+			if (!have_alarm || delta < min) {
+				expires = next->expires;
+				min = delta;
+				type = i;
+				have_alarm = true;
+			}
 		}
+		spin_unlock_irqrestore(&base->lock, flags);
 	}
-	if (min == 0)
+	if (!have_alarm)
 		return 0;
 
 	if (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
-		pm_wakeup_event(dev, 2 * MSEC_PER_SEC);
+		/* An expired alarm still needs time to run. */
+		pm_wakeup_event(dev, max_t(s64, ktime_to_ms(min), 0) + 1);
 		return -EBUSY;
 	}
 
@@ -288,12 +293,13 @@ static int alarmtimer_suspend(struct device *dev)
 
 	/* Setup an rtc timer to fire that far in the future */
 	rtc_timer_cancel(rtc, &rtctimer);
-	rtc_read_time(rtc, &tm);
-	now = rtc_tm_to_ktime(tm);
-	now = ktime_add(now, min);
+	ret = rtc_read_time(rtc, &tm);
+	if (!ret) {
+		now = ktime_add(rtc_tm_to_ktime(tm), min);
+		ret = rtc_timer_start(rtc, &rtctimer, now, 0);
+	}
 
-	/* Set alarm, if in the past reject suspend briefly to handle */
-	ret = rtc_timer_start(rtc, &rtctimer, now, 0);
+	/* Retry after a short hold if the RTC alarm could not be set. */
 	if (ret < 0)
 		pm_wakeup_event(dev, MSEC_PER_SEC);
 	return ret;
@@ -526,7 +532,8 @@ static void alarmtimer_freezerset(ktime_t absexp, enum alarmtimer_type type)
 	delta = ktime_sub(absexp, base->get_ktime());
 
 	spin_lock_irqsave(&freezer_delta_lock, flags);
-	if (!freezer_delta || (delta < freezer_delta)) {
+	if (!freezer_alarm_pending || delta < freezer_delta) {
+		freezer_alarm_pending = true;
 		freezer_delta = delta;
 		freezer_expires = absexp;
 		freezer_alarmtype = type;
