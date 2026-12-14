@@ -3471,14 +3471,12 @@ void dwc3_msm_notify_event(struct dwc3 *dwc,
 	case DWC3_CONTROLLER_CONNDONE_EVENT:
 		dev_dbg(mdwc->dev, "DWC3_CONTROLLER_CONNDONE_EVENT received\n");
 
-#ifdef OPLUS_FEATURE_CHG_BASIC
 		if ((dwc->speed != DWC3_DSTS_SUPERSPEED) &&
 			(dwc->speed != DWC3_DSTS_SUPERSPEED_PLUS)) {
 			reg = dwc3_msm_read_reg(mdwc->base, DWC3_GUSB3PIPECTL(0));
 			reg |= DWC3_GUSB3PIPECTL_SUSPHY;
 			dwc3_msm_write_reg(mdwc->base, DWC3_GUSB3PIPECTL(0), reg);
 		}
-#endif
 
 		/*
 		 * SW WA for CV9 RESET DEVICE TEST(TD 9.23) compliance failure.
@@ -3556,7 +3554,6 @@ void dwc3_msm_notify_event(struct dwc3 *dwc,
 	case DWC3_CONTROLLER_NOTIFY_CLEAR_DB:
 		dev_dbg(mdwc->dev, "DWC3_CONTROLLER_NOTIFY_CLEAR_DB\n");
 
-#ifdef OPLUS_FEATURE_CHG_BASIC
 		/*
 		 * Clear the susphy bit here to ensure it is not set during
 		 * the course of controller initialisation process.
@@ -3565,7 +3562,6 @@ void dwc3_msm_notify_event(struct dwc3 *dwc,
 		reg &= ~(DWC3_GUSB3PIPECTL_SUSPHY);
 		dwc3_msm_write_reg(mdwc->base, DWC3_GUSB3PIPECTL(0), reg);
 		udelay(1000);
-#endif
 
 		handle_gsi_clear_db(dwc);
 		break;
@@ -4191,7 +4187,7 @@ static void dwc3_msm_interrupt_enable(struct dwc3_msm *mdwc, bool enable)
 {
 	if ((!enable) || (enable && (mdwc->in_device_mode || mdwc->in_host_mode))) {
 		if (mdwc->use_pdc_interrupts || !mdwc->wakeup_irq[HS_PHY_IRQ].irq) {
-			configure_usb_wakeup_interrupts(mdwc, true);
+			configure_usb_wakeup_interrupts(mdwc, enable);
 		} else {
 			configure_nonpdc_usb_interrupt(mdwc,
 					&mdwc->wakeup_irq[HS_PHY_IRQ], enable);
@@ -4671,7 +4667,10 @@ skip_update:
 	 * only in case of power event irq in lpm.
 	 */
 	if (mdwc->resume_pending) {
-		pm_runtime_resume(mdwc->dev);
+		if (!pm_runtime_resume_and_get(mdwc->dev)) {
+			pm_runtime_mark_last_busy(mdwc->dev);
+			pm_runtime_put_autosuspend(mdwc->dev);
+		}
 		mdwc->resume_pending = false;
 	}
 
@@ -5144,10 +5143,6 @@ static int dwc3_msm_set_role(struct dwc3_msm *mdwc, enum usb_role role)
 
 	dbg_log_string("cur_role:%s new_role:%s refcnt:%d\n", dwc3_msm_usb_role_string(cur_role),
 				dwc3_msm_usb_role_string(role), mdwc->refcnt_dp_usb);
-#ifdef OPLUS_FEATURE_CHG_BASIC
-	dev_err(mdwc->dev, "cur_role:%s new_role:%s refcnt:%d\n", dwc3_msm_usb_role_string(cur_role),
-				dwc3_msm_usb_role_string(role), mdwc->refcnt_dp_usb);
-#endif
 
 	/*
 	 * For boot up without USB cable connected case, don't check
@@ -7237,17 +7232,19 @@ static int dwc3_otg_start_peripheral(struct dwc3_msm *mdwc, int on)
 	dbg_event(0xFF, "StrtGdgt gsync",
 		atomic_read(&mdwc->dev->power.usage_count));
 
-#ifdef OPLUS_FEATURE_CHG_BASIC
-	dev_err(mdwc->dev, "%s: turn %s gadget\n", __func__, on ? "on" : "off");
-#endif
-
 	if (on) {
 		dev_dbg(mdwc->dev, "%s: turn on gadget\n", __func__);
 
 		if (mdwc->wcd_usbss)
 			wcd_usbss_switch_update(WCD_USBSS_USB, WCD_USBSS_CABLE_CONNECT);
 
-		pm_runtime_get_sync(&mdwc->dwc3->dev);
+		ret = pm_runtime_resume_and_get(&mdwc->dwc3->dev);
+		if (ret < 0) {
+			if (mdwc->wcd_usbss)
+				wcd_usbss_switch_update(WCD_USBSS_USB, WCD_USBSS_CABLE_DISCONNECT);
+			pm_runtime_put_sync(mdwc->dev);
+			return ret;
+		}
 		/*
 		 * Ensure DWC3 DRD switch routine is complete before continuing.
 		 * The DWC3 DRD sequence will execute a global and core soft
@@ -7293,13 +7290,13 @@ static int dwc3_otg_start_peripheral(struct dwc3_msm *mdwc, int on)
 
 		usb_role_switch_set_role(mdwc->dwc3_drd_sw, USB_ROLE_DEVICE);
 		clk_set_rate(mdwc->core_clk, mdwc->core_clk_rate);
-#ifdef OPLUS_FEATURE_CHG_BASIC
+
 		/*
 		 * Check udc->driver to find out if we are bound to udc or not.
 		 */
 		spin_lock_irqsave(&dwc->lock, flags);
-		if ((mdwc->force_disconnect) && (dwc->gadget_driver) &&
-			(!dwc->softconnect)) {
+		if (mdwc->force_disconnect && !dwc->softconnect &&
+		    dwc->gadget && dwc->gadget->udc && dwc->gadget->udc->driver) {
 			spin_unlock_irqrestore(&dwc->lock, flags);
 			dbg_event(0xFF, "Force Pullup", 0);
 			usb_gadget_connect(dwc->gadget);
@@ -7354,7 +7351,6 @@ static int dwc3_otg_start_peripheral(struct dwc3_msm *mdwc, int on)
 			usb_gadget_disconnect(dwc->gadget);
 			mdwc->force_disconnect = true;
 		}
-#endif
 
 		/* wait for LPM, to ensure h/w is reset after stop_peripheral */
 		set_bit(WAIT_FOR_LPM, &mdwc->inputs);
@@ -7394,11 +7390,7 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 	}
 
 	state = dwc3_drd_state_string(mdwc->drd_state);
-#ifndef OPLUS_FEATURE_CHG_BASIC
 	dev_dbg(mdwc->dev, "%s state\n", state);
-#else
-	dev_err(mdwc->dev, "%s state\n", state);
-#endif
 	dbg_event(0xFF, state, 0);
 
 	/* Check OTG state */
@@ -7483,7 +7475,12 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 			}
 			dbg_event(0xFF, "BIDLE gsync",
 				atomic_read(&mdwc->dev->power.usage_count));
-			dwc3_otg_start_peripheral(mdwc, 1);
+			ret = dwc3_otg_start_peripheral(mdwc, 1);
+			if (ret < 0) {
+				dev_err(mdwc->dev, "unable to start peripheral: %d\n", ret);
+				pm_runtime_put_sync_suspend(mdwc->dev);
+				break;
+			}
 			mdwc->drd_state = DRD_STATE_PERIPHERAL;
 			work = true;
 		}
@@ -7533,7 +7530,6 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 			dwc3_otg_start_peripheral(mdwc, 0);
 		} else if (!test_bit(B_SUSPEND, &mdwc->inputs)) {
 			dev_dbg(mdwc->dev, "BSUSP !susp\n");
-			mdwc->drd_state = DRD_STATE_PERIPHERAL;
 			/*
 			 * Increment pm usage count upon host
 			 * initiated resume. Count was decremented
@@ -7547,6 +7543,7 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 				pm_runtime_set_suspended(mdwc->dev);
 				break;
 			}
+			mdwc->drd_state = DRD_STATE_PERIPHERAL;
 			dbg_event(0xFF, "!SUSP gsync",
 				atomic_read(&mdwc->dev->power.usage_count));
 		}
@@ -7677,11 +7674,13 @@ static void dwc3_host_complete(struct device *dev)
 	int ret = 0;
 
 	if (dev->power.direct_complete) {
-		ret = pm_runtime_resume(dev);
+		ret = pm_runtime_resume_and_get(dev);
 		if (ret < 0) {
 			dev_err(dev, "failed to runtime resume, ret %d\n", ret);
 			return;
 		}
+		pm_runtime_mark_last_busy(dev);
+		pm_runtime_put_autosuspend(dev);
 	}
 }
 
