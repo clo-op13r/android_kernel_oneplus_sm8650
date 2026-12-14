@@ -125,12 +125,13 @@ static void timerfd_resume_work(struct work_struct *work)
 static DECLARE_WORK(timerfd_work, timerfd_resume_work);
 
 /*
- * Invoked from timekeeping_resume(). Defer the actual update to work so
- * timerfd_clock_was_set() runs in task context.
+ * Timekeeping can resume while the suspend-to-idle loop is still running.
+ * Defer the notification until thaw so an EPOLLWAKEUP listener cannot
+ * report a wakeup while the suspend core is still deciding whether to exit.
  */
 void timerfd_resume(void)
 {
-	schedule_work(&timerfd_work);
+	queue_work(system_freezable_wq, &timerfd_work);
 }
 
 static void __timerfd_remove_cancel(struct timerfd_ctx *ctx)
