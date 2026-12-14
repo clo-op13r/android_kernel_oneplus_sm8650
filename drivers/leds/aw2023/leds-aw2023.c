@@ -1192,6 +1192,7 @@ static int aw2023_led_probe(struct i2c_client *client)
 	led_default->aw2023_led_wq = create_singlethread_workqueue("aw2023_led_workqueue");
 	if (!led_default->aw2023_led_wq) {
 		dev_err(&client->dev, "aw2023_led_workqueue error\n");
+		ret = -ENOMEM;
 		goto free_led_register;
 	}
 	INIT_DELAYED_WORK(&led_default->aw2023_led_work, aw2023_work_func);
@@ -1213,6 +1214,12 @@ static void aw2023_led_remove(struct i2c_client *client)
 	struct aw2023_led *led_array = i2c_get_clientdata(client);
 	int i = 0;
 	int parsed_leds = led_array->num_leds;
+
+	if (led_array->aw2023_led_wq) {
+		cancel_delayed_work_sync(&led_array->aw2023_led_work);
+		destroy_workqueue(led_array->aw2023_led_wq);
+		led_array->aw2023_led_wq = NULL;
+	}
 
 	for (i = 0; i < parsed_leds; i++) {
 		sysfs_remove_group(&led_array[i].cdev.dev->kobj,

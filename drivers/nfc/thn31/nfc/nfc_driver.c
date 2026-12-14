@@ -242,7 +242,7 @@ ssize_t nfc_device_read(struct file *file, char __user *buf, size_t count,
     }
 
     /* malloc read buffer */
-    read_buf = devm_kzalloc(nfc->i2c_dev, count, GFP_DMA | GFP_KERNEL);
+    read_buf = kzalloc(count, GFP_DMA | GFP_KERNEL);
 
     if (!read_buf) {
         ret = -ENOMEM;
@@ -286,7 +286,7 @@ ssize_t nfc_device_read(struct file *file, char __user *buf, size_t count,
     tms_buffer_dump("Rx <-", read_buf, count);
 err_release_read:
     mutex_unlock(&nfc->read_mutex);
-    devm_kfree(nfc->i2c_dev, read_buf);
+    kfree(read_buf);
     return ret;
 }
 
@@ -323,14 +323,13 @@ static ssize_t nfc_device_write(struct file *file, const char __user *buf,
     }
 
     /* malloc write buffer */
-    write_buf = devm_kzalloc(nfc->i2c_dev, count, GFP_DMA | GFP_KERNEL);
+    write_buf = kzalloc(count, GFP_DMA | GFP_KERNEL);
 
     if (!write_buf) {
         TMS_ERR("Read buffer alloc failed\n");
         return -ENOMEM;
     }
 
-    memset(write_buf, 0x00, count);
     mutex_lock(&nfc->write_mutex);
 
     if (copy_from_user(write_buf, buf, count)) {
@@ -386,7 +385,7 @@ static ssize_t nfc_device_write(struct file *file, const char __user *buf,
     tms_buffer_dump("Tx ->", write_buf, count);
 err_release_write:
     mutex_unlock(&nfc->write_mutex);
-    devm_kfree(nfc->i2c_dev, write_buf);
+    kfree(write_buf);
     return ret;
 }
 
@@ -579,7 +578,7 @@ void nfc_device_remove(struct i2c_client *client)
 
     nfc->tms->ven_enable = false;
     device_init_wakeup(nfc->i2c_dev, false);
-    free_irq(nfc->client->irq, nfc);
+    devm_free_irq(nfc->i2c_dev, nfc->client->irq, nfc);
     mutex_destroy(&nfc->read_mutex);
     mutex_destroy(&nfc->write_mutex);
     mutex_destroy(&nfc->open_dev_mutex);

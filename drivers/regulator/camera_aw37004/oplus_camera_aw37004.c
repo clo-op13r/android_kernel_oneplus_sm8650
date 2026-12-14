@@ -422,8 +422,10 @@ static int aw37004_parse_regulator(struct aw37004_chip_data * chip_data)
 	/* parse each regulator */
 	for_each_available_child_of_node(dev->of_node, child) {
 		aw37004_reg = devm_kzalloc(dev, sizeof(*aw37004_reg), GFP_KERNEL);
-		if (!aw37004_reg)
+		if (!aw37004_reg) {
+			of_node_put(child);
 			return -ENOMEM;
+		}
 
 		aw37004_reg->chip_data = chip_data;
 		aw37004_reg->of_node = child;
@@ -438,6 +440,7 @@ static int aw37004_parse_regulator(struct aw37004_chip_data * chip_data)
 		rc = aw37004_register_ldo(aw37004_reg, name);
 		if (rc <0 ) {
 			LOGE("failed to register regulator %s rc = %d\n", name, rc);
+			of_node_put(child);
 			return rc;
 		}
 	}
@@ -461,7 +464,7 @@ static int aw37004_regulator_probe(struct i2c_client *client)
 
 	g_regmap = regmap;
 
-	chip_data =  kzalloc(sizeof(struct aw37004_chip_data), GFP_KERNEL);
+	chip_data = devm_kzalloc(&client->dev, sizeof(struct aw37004_chip_data), GFP_KERNEL);
 	if (!(chip_data)) {
 		LOGE("failed alloc chip_data");
 		return -ENOMEM;
@@ -521,8 +524,10 @@ static void aw37004_remove(struct i2c_client *client)
 {
 	struct aw37004_chip_data *chip = i2c_get_clientdata(client);
 
-	devm_kfree(chip->dev, chip);
-	chip = NULL;
+	if (!chip)
+		return;
+
+	sysfs_remove_group(&client->dev.kobj, &aw37004_attribute_group);
 }
 
 static const struct i2c_device_id aw37004_id_table[] = {

@@ -1825,7 +1825,11 @@ static int aw20198_led_effect_thread(void *arg)
 			led->cdev.brightness, led->effect_bitmap);
 		if (!aw20198_thread_wait_flag(led) || !led->cdev.brightness) {
 			LED_INFO("%s wait_event_interruptible\n", led->cdev.name);
-			wait_event_interruptible(led->wq, aw20198_thread_wait_flag(led) && led->cdev.brightness);
+			wait_event_interruptible(led->wq,
+				kthread_should_stop() ||
+				(aw20198_thread_wait_flag(led) && led->cdev.brightness));
+			if (kthread_should_stop())
+				break;
 		}
 
 		mutex_lock(&aw_led_lock);
@@ -1902,7 +1906,7 @@ int aw20198_leds_trigger_register(struct aw_led_chip *chip)
 	return 0;
 err_out:
 	for (j = 0; j < i; j++) {
-		led_trigger_unregister(&aw20198_led_trigger[i]);
+		led_trigger_unregister(&aw20198_led_trigger[j]);
 	}
 	return ret;
 }
@@ -1919,8 +1923,19 @@ static int aw20198_leds_kthread_run(struct aw_led_chip *chip)
 		led->effect_task = kthread_run(aw20198_led_effect_thread, (void *)led,
 			"aw_%s_led_effect", led->cdev.name);
 		if (IS_ERR(led->effect_task)) {
+			int ret = PTR_ERR(led->effect_task);
+			int j;
+
+			led->effect_task = NULL;
 			LED_INFO("%s led kthread_run failed\n", led->cdev.name);
-			return -1;
+			for (j = 0; j < i; j++) {
+				if (!IS_ERR_OR_NULL(chip->leds[j].effect_task)) {
+					wake_up_interruptible(&chip->leds[j].wq);
+					kthread_stop(chip->leds[j].effect_task);
+					chip->leds[j].effect_task = NULL;
+				}
+			}
+			return ret;
 		}
 	}
 
@@ -2063,12 +2078,23 @@ err_devm_kzalloc:
 static void aw20198_i2c_remove(struct i2c_client *client)
 {
 	struct aw_led_chip *aw20198 = i2c_get_clientdata(client);
+	int i;
 
-	/*if (gpio_is_valid(aw20198->enable_gpio))
-		devm_gpio_free(&client->dev, aw20198->enable_gpio);*/
+	if (!aw20198)
+		return;
 
-	devm_kfree(&client->dev, aw20198);
-
+	for (i = 0; i < aw20198->num_leds; i++) {
+		if (!IS_ERR_OR_NULL(aw20198->leds[i].effect_task)) {
+			wake_up_interruptible(&aw20198->leds[i].wq);
+			kthread_stop(aw20198->leds[i].effect_task);
+			aw20198->leds[i].effect_task = NULL;
+		}
+	}
+	for (i = 0; i < ARRAY_SIZE(aw20198_led_trigger); i++)
+		led_trigger_unregister(&aw20198_led_trigger[i]);
+	for (i = 0; i < aw20198->num_leds; i++)
+		sysfs_remove_group(&aw20198->leds[i].cdev.dev->kobj,
+				   &aw20198_attribute_group);
 }
 
 static const struct i2c_device_id aw20198_i2c_id[] = {
