@@ -418,17 +418,16 @@ static void ufshid_block_enter_suspend(struct ufshid_dev *hid)
 static int ufshid_hold_runtime_pm(struct ufshid_dev *hid)
 {
 	struct ufs_hba *hba = hid->ufsf->hba;
+	int ret;
 
 	/* Case of system suspend */
 	if (ufshid_get_state(hid->ufsf) == HID_SUSPEND &&
 	    !pm_runtime_suspended(&hba->ufs_device_wlun->sdev_gendev))
 		return -ENODEV;
 
-	/*
-	 * After calling ufshcd_rpm_get_sync(),
-	 * it is guaranteed that the wlun device is RPM_ACTIVE.
-	 */
-	ufshcd_rpm_get_sync(hba);
+	ret = ufshcd_rpm_get_sync(hba);
+	if (ret < 0)
+		goto put;
 
 	/*
 	 * Since HID resume is performed by a separate worker,
@@ -440,13 +439,20 @@ static int ufshid_hold_runtime_pm(struct ufshid_dev *hid)
 	    !wait_for_completion_timeout(&hid->resume_compl,
 					 WAIT_HID_RESUME_TIMEOUT)) {
 		WARN_MSG("Waiting for HID resume times out");
-		return -ETIMEDOUT;
+		ret = -ETIMEDOUT;
+		goto put;
 	}
 
-	if (ufshid_is_not_present(hid))
-		return -ENODEV;
+	if (ufshid_is_not_present(hid)) {
+		ret = -ENODEV;
+		goto put;
+	}
 
 	return 0;
+
+put:
+	ufsf_rpm_put_noidle(hba);
+	return ret;
 }
 
 static inline void ufshid_release_runtime_pm(struct ufshid_dev *hid)
@@ -479,21 +485,10 @@ static void ufshid_allow_enter_suspend(struct ufshid_dev *hid)
 	spin_unlock_irqrestore(hba->host->host_lock, flags);
 }
 
-/*
- * Lock status: hid_sysfs lock was held when called.
- */
-static int ufshid_trigger_off(struct ufshid_dev *hid)
+/* The caller holds sysfs_lock and a runtime PM reference. */
+static void ufshid_stop_trigger(struct ufshid_dev *hid)
 	__must_hold(&hid->sysfs_lock)
 {
-	int ret;
-
-	if (!hid->hid_trigger)
-		return 0;
-
-	ret = ufshid_hold_runtime_pm(hid);
-	if (ret)
-		return ret;
-
 	hid->hid_trigger = false;
 	HID_DEBUG(hid, "hid_trigger 1 -> 0");
 
@@ -506,7 +501,21 @@ static int ufshid_trigger_off(struct ufshid_dev *hid)
 	ufshid_auto_hibern8_enable(hid, 1);
 
 	ufshid_allow_enter_suspend(hid);
+}
 
+static int ufshid_trigger_off(struct ufshid_dev *hid)
+	__must_hold(&hid->sysfs_lock)
+{
+	int ret;
+
+	if (!hid->hid_trigger)
+		return 0;
+
+	ret = ufshid_hold_runtime_pm(hid);
+	if (ret)
+		return ret;
+
+	ufshid_stop_trigger(hid);
 	ufshid_release_runtime_pm(hid);
 
 	return 0;
@@ -549,21 +558,12 @@ static int ufshid_trigger_on(struct ufshid_dev *hid)
 	ufshid_auto_hibern8_enable(hid, 0);
 
 	ret = ufshid_execute_query_op(hid);
-	if (ret) {
-		ufshid_release_runtime_pm(hid);
-		goto err_out;
-	}
-
-	ufshid_schedule_delayed_work(&hid->hid_trigger_work, 0);
+	if (ret)
+		ufshid_stop_trigger(hid);
+	else
+		ufshid_schedule_delayed_work(&hid->hid_trigger_work, 0);
 
 	ufshid_release_runtime_pm(hid);
-
-	return 0;
-
-err_out:
-	ret = ufshid_trigger_off(hid);
-	if (unlikely(ret))
-		ERR_MSG("trigger off fail ret (%d)", ret);
 
 	return ret;
 }
