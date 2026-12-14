@@ -30,7 +30,7 @@ static int clock_pm_resume_early(struct device *dev)
 		if (pm_runtime_enabled(dev)) {
 			int ret;
 
-			ret = pm_runtime_get_sync(dev);
+			ret = pm_runtime_resume_and_get(dev);
 			if (ret < 0)
 				return ret;
 
@@ -75,7 +75,7 @@ int register_qcom_clks_pm(struct platform_device *pdev, bool runtime,
 		if (ret)
 			return ret;
 
-		ret = pm_runtime_get_sync(&pdev->dev);
+		ret = pm_runtime_resume_and_get(&pdev->dev);
 		if (ret)
 			return ret;
 	} else {

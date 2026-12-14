@@ -330,15 +330,18 @@ int clk_runtime_get_regmap(struct clk_regmap *rclk)
 	struct device *parent_dev = rclk->dev->parent;
 
 	if (parent_dev && pm_runtime_enabled(parent_dev)) {
-		ret = pm_runtime_get_sync(parent_dev);
+		ret = pm_runtime_resume_and_get(parent_dev);
 		if (ret < 0)
 			return ret;
 	}
 
 	if (pm_runtime_enabled(rclk->dev)) {
-		ret = pm_runtime_get_sync(rclk->dev);
-		if (ret < 0)
+		ret = pm_runtime_resume_and_get(rclk->dev);
+		if (ret < 0) {
+			if (parent_dev && pm_runtime_enabled(parent_dev))
+				pm_runtime_put_sync(parent_dev);
 			return ret;
+		}
 	}
 
 	return 0;

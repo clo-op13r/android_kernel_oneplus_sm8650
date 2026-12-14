@@ -636,7 +636,7 @@ static int video_cc_pineapple_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	ret = pm_runtime_get_sync(&pdev->dev);
+	ret = pm_runtime_resume_and_get(&pdev->dev);
 	if (ret)
 		return ret;
 
@@ -644,8 +644,10 @@ static int video_cc_pineapple_probe(struct platform_device *pdev)
 	clk_lucid_ole_pll_configure(&video_cc_pll1, regmap, &video_cc_pll1_config);
 
 	ret = video_cc_pineapple_fixup(pdev, regmap);
-	if (ret)
+	if (ret) {
+		pm_runtime_put_sync(&pdev->dev);
 		return ret;
+	}
 
 	/*
 	 * Keep clocks always enabled:
@@ -660,6 +662,7 @@ static int video_cc_pineapple_probe(struct platform_device *pdev)
 	ret = qcom_cc_really_probe(pdev, &video_cc_pineapple_desc, regmap);
 	if (ret) {
 		dev_err(&pdev->dev, "Failed to register VIDEO CC clocks\n");
+		pm_runtime_put_sync(&pdev->dev);
 		return ret;
 	}
 

@@ -4069,7 +4069,7 @@ static int cam_cc_pineapple_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	ret = pm_runtime_get_sync(&pdev->dev);
+	ret = pm_runtime_resume_and_get(&pdev->dev);
 	if (ret)
 		return ret;
 
@@ -4086,8 +4086,10 @@ static int cam_cc_pineapple_probe(struct platform_device *pdev)
 	clk_lucid_ole_pll_configure(&cam_cc_pll9, regmap, &cam_cc_pll9_config);
 
 	ret = cam_cc_pineapple_fixup(pdev, regmap);
-	if (ret)
+	if (ret) {
+		pm_runtime_put_sync(&pdev->dev);
 		return ret;
+	}
 
 	/*
 	 * Keep clocks always enabled:
@@ -4098,6 +4100,7 @@ static int cam_cc_pineapple_probe(struct platform_device *pdev)
 	ret = qcom_cc_really_probe(pdev, &cam_cc_pineapple_desc, regmap);
 	if (ret) {
 		dev_err(&pdev->dev, "Failed to register CAM CC clocks\n");
+		pm_runtime_put_sync(&pdev->dev);
 		return ret;
 	}
 

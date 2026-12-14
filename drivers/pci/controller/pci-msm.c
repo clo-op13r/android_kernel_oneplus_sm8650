@@ -4282,7 +4282,7 @@ static int msm_pcie_genpd_gdsc_init(struct msm_pcie_dev_t *dev)
 	PCIE_DBG(dev, "RC%d: entry\n", dev->rc_idx);
 
 	if (dev->gdsc_pd_core) {
-		rc = pm_runtime_get_sync(dev->gdsc_pd_core);
+		rc = pm_runtime_resume_and_get(dev->gdsc_pd_core);
 		if (rc) {
 			PCIE_ERR(dev,
 			"PCIe: fail to enable GenPD GDSC-CORE for RC%d (%s)\n",
@@ -4292,7 +4292,7 @@ static int msm_pcie_genpd_gdsc_init(struct msm_pcie_dev_t *dev)
 	}
 
 	if (dev->gdsc_pd_phy) {
-		rc = pm_runtime_get_sync(dev->gdsc_pd_phy);
+		rc = pm_runtime_resume_and_get(dev->gdsc_pd_phy);
 		if (rc) {
 			PCIE_ERR(dev,
 			"PCIe: fail to enable GenPD GDSC-PHY for RC%d (%s)\n",
@@ -4306,8 +4306,8 @@ out:
 	return rc;
 err:
 	if (dev->gdsc_pd_core) {
-		rc = pm_runtime_put_sync(dev->gdsc_pd_core);
-		if (rc)
+		int put_rc = pm_runtime_put_sync(dev->gdsc_pd_core);
+		if (put_rc)
 			PCIE_ERR(dev,
 			"PCIe: fail to disable GenPD GDSC-CORE for RC%d (%s)\n",
 					dev->rc_idx, dev->pdev->name);
@@ -10584,7 +10584,7 @@ static int msm_pcie_drv_resume(struct msm_pcie_dev_t *pcie_dev)
 
 	if (!pcie_dev->gdsc_clk_drv_ss_nonvotable) {
 		if (pcie_dev->gdsc_pd_core)
-			ret = pm_runtime_get_sync(pcie_dev->gdsc_pd_core);
+			ret = pm_runtime_resume_and_get(pcie_dev->gdsc_pd_core);
 		else if (pcie_dev->gdsc_core)
 			ret = regulator_enable(pcie_dev->gdsc_core);
 
