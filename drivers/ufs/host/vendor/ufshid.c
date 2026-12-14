@@ -87,7 +87,7 @@ static int ufshid_read_attr(struct ufshid_dev *hid, u8 idn, u32 *attr_val)
 	HID_DEBUG(hid, "hid_attr read [0x%.2X] %u (0x%X)", idn, *attr_val,
 		  *attr_val);
 err_out:
-	ufsf_rpm_put_noidle(hba);
+	ufshcd_rpm_put(hba);
 
 	return ret;
 }
@@ -108,7 +108,7 @@ static int ufshid_write_attr(struct ufshid_dev *hid, u8 idn, u32 val)
 
 	HID_DEBUG(hid, "hid_attr write [0x%.2X] %u (0x%X)", idn, val, val);
 err_out:
-	ufsf_rpm_put_noidle(hba);
+	ufshcd_rpm_put(hba);
 
 	return ret;
 }
@@ -385,7 +385,7 @@ static void ufshid_auto_hibern8_enable(struct ufshid_dev *hid,
 	spin_unlock_irqrestore(hba->host->host_lock, flags);
 	ufsf_scsi_unblock_requests(hba);
 	ufshcd_release(hba);
-	ufsf_rpm_put_noidle(hba);
+	ufshcd_rpm_put(hba);
 }
 
 static void ufshid_block_enter_suspend(struct ufshid_dev *hid)
@@ -451,7 +451,7 @@ static int ufshid_hold_runtime_pm(struct ufshid_dev *hid)
 	return 0;
 
 put:
-	ufsf_rpm_put_noidle(hba);
+	ufshcd_rpm_put(hba);
 	return ret;
 }
 
@@ -459,7 +459,7 @@ static inline void ufshid_release_runtime_pm(struct ufshid_dev *hid)
 {
 	struct ufs_hba *hba = hid->ufsf->hba;
 
-	ufsf_rpm_put_noidle(hba);
+	ufshcd_rpm_put(hba);
 }
 
 static void ufshid_allow_enter_suspend(struct ufshid_dev *hid)
@@ -475,7 +475,7 @@ static void ufshid_allow_enter_suspend(struct ufshid_dev *hid)
 	hid->block_suspend = false;
 #endif
 	ufshcd_release(hba);
-	ufsf_rpm_put_noidle(hba);
+	ufshcd_rpm_put(hba);
 
 	spin_lock_irqsave(hba->host->host_lock, flags);
 	HID_DEBUG(hid,
@@ -949,7 +949,7 @@ static void ufshid_restore_attr(struct ufshid_dev *hid)
 	pm_runtime_get(&hba->ufs_device_wlun->sdev_gendev);
 	ret = ufshcd_query_attr_retry(hba, UPIU_QUERY_OPCODE_WRITE_ATTR, idn, 0,
 				      UFSFEATURE_SELECTOR, &attr_val);
-	ufsf_rpm_put_noidle(hba);
+	ufshcd_rpm_put(hba);
 
 	if (!ret)
 		HID_DEBUG(hid, "Restore attribute [0x%.2x] %u", idn, attr_val);

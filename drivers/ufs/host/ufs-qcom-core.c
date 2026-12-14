@@ -4710,11 +4710,11 @@ static void iostack_monitor_work(struct work_struct *work)
 		irqs = kstat_irqs_usr(hba->irq);
 	}
 
-	pr_err("iostack: irqs = %d, self-block = %d\n", irqs, self_block);
+	pr_debug("iostack: irqs = %d, self-block = %d\n", irqs, self_block);
 	schedule_delayed_work(&host->iostack_work, IOSTACK_WORK_DELAY);
 }
 
-static void ufs_iostack_init(struct ufs_qcom_host *host)
+static __maybe_unused void ufs_iostack_init(struct ufs_qcom_host *host)
 {
 	INIT_DELAYED_WORK(&host->iostack_work, iostack_monitor_work);
 	schedule_delayed_work(&host->iostack_work, IOSTACK_WORK_DELAY);
@@ -4871,7 +4871,7 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	err = ufs_qcom_ice_init(host);
 	if (err)
-		goto out_variant_clear;
+		goto out_disable_lane_clks;
 
 	/*
 	 * Instantiate crypto capabilities for wrapped keys.
@@ -4927,7 +4927,9 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	ufs_qcom_populate_cluster_info(hba);
 	ufs_qcom_qos_init(hba);
+#if defined(CONFIG_UFS_DBG)
 	ufs_iostack_init(host);
+#endif
 	ufs_qcom_parse_irq_affinity(hba);
 	ufs_qcom_ber_mon_init(hba);
 	ufs_qcom_storage_boost_param_init(hba);
@@ -4956,6 +4958,8 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	return 0;
 
+out_disable_lane_clks:
+	ufs_qcom_disable_lane_clks(host);
 out_disable_parent_vreg:
 	if (host->parent_vreg)
 		ufs_qcom_disable_vreg(dev, host->parent_vreg);
@@ -4974,6 +4978,9 @@ static void ufs_qcom_exit(struct ufs_hba *hba)
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
 
+#if defined(CONFIG_UFS_DBG)
+	cancel_delayed_work_sync(&host->iostack_work);
+#endif
 	ufs_qcom_disable_lane_clks(host);
 	ufs_qcom_phy_power_off(hba);
 	phy_exit(host->generic_phy);
